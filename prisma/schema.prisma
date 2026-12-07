@@ -1,15 +1,41 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
-
-// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
-// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
-
 generator client {
   provider = "prisma-client-js"
-  output   = "../generated/prisma"
 }
 
 datasource db {
-  provider = "postgresql"
+  provider = "mysql"
   url      = env("DATABASE_URL")
+}
+
+model users {
+  id            Int       @id @default(autoincrement())
+  username      String    @unique
+  name          String
+  password_hash String
+  role          Role
+  created_by    Int?
+  updated_by    Int?
+  created_at    DateTime  @default(now())
+  updated_at    DateTime  @updatedAt
+  deleted_at    DateTime?
+
+  audit_logs audit_logs[] @relation("user_audit")
+}
+
+model audit_logs {
+  id         Int      @id @default(autoincrement())
+  actor_id   Int
+  entity     String
+  entity_id  Int
+  action     String
+  before     Json?
+  after      Json?
+  created_at DateTime @default(now())
+
+  actor users @relation("user_audit", fields: [actor_id], references: [id])
+}
+
+enum Role {
+  admin
+  user
 }
