@@ -1,6 +1,6 @@
 # Entity Relationship Diagram (ERD) dan Spesifikasi Skema
 
-Basis data layanan backend memakai MySQL 8.0 dengan pengelolaan skema melalui Prisma ORM pada [schema.prisma](../../prisma/schema.prisma). Skema terdiri atas dua tabel utama (`users` dan `audit_logs`), satu tipe enum (`Role`), indeks B-Tree untuk kueri terpaginasi dan penyaringan, serta satu stored procedure (`sp_count_active_users_by_role`).
+Basis data layanan backend `express-user-management` memakai MySQL 8.0 (`user_management` untuk aplikasi dan `user_management_test` untuk pengujian terisolasi dengan collation `utf8mb4_unicode_ci`) melalui Prisma ORM pada [schema.prisma](../../prisma/schema.prisma). Skema terdiri atas dua tabel utama (`users` dan `audit_logs`), satu tipe enum (`Role`), indeks B-Tree untuk kueri terpaginasi dan penyaringan, serta satu stored procedure (`sp_count_active_users_by_role`).
 
 ## Diagram Relasi Entitas
 

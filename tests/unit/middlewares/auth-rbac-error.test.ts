@@ -99,7 +99,7 @@ describe('middlewares/auth-rbac-error', () => {
 
       Object.assign(process.env, {
         NODE_ENV: 'test',
-        DATABASE_URL: 'mysql://u:p@127.0.0.1:3306/appdb',
+        DATABASE_URL: 'mysql://u:p@127.0.0.1:3306/user_management',
         REDIS_URL: 'redis://127.0.0.1:6379/1',
         JWT_SECRET: ACCESS_SECRET,
         JWT_REFRESH_SECRET: REFRESH_SECRET,
@@ -119,7 +119,7 @@ describe('middlewares/auth-rbac-error', () => {
     it('attaches authenticated user for valid access token', () => {
       Object.assign(process.env, {
         NODE_ENV: 'test',
-        DATABASE_URL: 'mysql://u:p@127.0.0.1:3306/appdb',
+        DATABASE_URL: 'mysql://u:p@127.0.0.1:3306/user_management',
         REDIS_URL: 'redis://127.0.0.1:6379/1',
         JWT_SECRET: ACCESS_SECRET,
         JWT_REFRESH_SECRET: REFRESH_SECRET,

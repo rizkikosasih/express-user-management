@@ -1,4 +1,4 @@
-# Backend RESTful API Manajemen Pengguna (`express-technical-test`)
+# Backend RESTful API Manajemen Pengguna (`express-user-management`)
 
 Layanan backend RESTful API berbasis Node.js 20 LTS (`>= 20.19.0`), Express 4, TypeScript 5.6+ (`strict: true`), Prisma 5 (MySQL 8.0), Redis 8, dan OpenAPI 3.0.3 untuk autentikasi sesi JWT, manajemen pengguna berdataset besar (>= 5000 baris), audit trail atomik, ringkasan via stored procedure, serta ekspor CSV streaming.
 
@@ -47,7 +47,7 @@ Kebijakan Fine-Grained Access Control (FGAC) diterapkan pada lapisan aplikasi un
 ## Prasyarat
 
 - Node.js 20 LTS (`>= 20.19.0`) dan npm
-- MySQL 8.0 (basis data `appdb` untuk aplikasi dan `appdb_test` untuk integration test dengan collation case-insensitive `utf8mb4_unicode_ci`)
+- MySQL 8.0 (basis data `user_management` untuk aplikasi dan `user_management_test` untuk integration test dengan collation case-insensitive `utf8mb4_unicode_ci`)
 - Redis 8 (klien `redis` v4; DB index `0` untuk aplikasi dan DB index `1` untuk isolasi integration test)
 - Docker dan Docker Compose (opsional untuk orkestrasi container berbasis `node:20-alpine3.21` bersama layanan `local-mysql` dan `local-redis` pada jaringan eksternal `services_default`)
 
@@ -70,8 +70,8 @@ Aplikasi memvalidasi seluruh variabel lingkungan secara fail-fast saat startup m
 | :--- | :---: | :--- | :--- |
 | `NODE_ENV` | Tidak | `development` | Salah satu dari `development`, `test`, atau `production` |
 | `PORT` | Tidak | `4000` | Port internal server Express |
-| `DATABASE_URL` | Ya | - | URI MySQL (`mysql://...`) menuju basis data utama `appdb` |
-| `TEST_DATABASE_URL` | Pengujian | - | URI MySQL terisolasi menuju `appdb_test` untuk integration test |
+| `DATABASE_URL` | Ya | - | URI MySQL (`mysql://...`) menuju basis data utama `user_management` |
+| `TEST_DATABASE_URL` | Pengujian | - | URI MySQL terisolasi menuju `user_management_test` untuk integration test |
 | `REDIS_URL` | Ya | - | URI Redis (`redis://...` atau `rediss://...`), DB `0` untuk aplikasi |
 | `TEST_REDIS_URL` | Pengujian | - | URI Redis DB `1` untuk isolasi integration test |
 | `JWT_SECRET` | Ya | - | Kunci access token (minimal 32 karakter, masa berlaku 60 menit) |
@@ -101,7 +101,7 @@ Jalankan migrasi pada lingkungan pengembangan lokal:
 npm run prisma:migrate
 ```
 
-Untuk lingkungan produksi, container, atau CI (termasuk penyiapan `appdb_test`), terapkan migrasi tanpa membuat berkas migrasi baru:
+Untuk lingkungan produksi, container, atau CI (termasuk penyiapan `user_management_test`), terapkan migrasi tanpa membuat berkas migrasi baru:
 
 ```bash
 npm run prisma:migrate:deploy
@@ -136,7 +136,7 @@ npm run db:dump
 Untuk mengimpor berkas `prisma/dump.sql` ke basis data MySQL 8.0 target secara mandiri:
 
 ```bash
-mysql --host=127.0.0.1 --port=3306 --user=DB_USER -p appdb < prisma/dump.sql
+mysql --host=127.0.0.1 --port=3306 --user=DB_USER -p user_management < prisma/dump.sql
 ```
 
 ## Menjalankan Aplikasi
@@ -154,7 +154,7 @@ npm run build
 npm start
 ```
 
-Untuk menjalankan via Docker Compose (dari direktori induk workspace):
+Untuk menjalankan via Docker Compose (dari direktori induk `workspace-user-management`):
 
 ```bash
 docker compose config
@@ -177,7 +177,7 @@ Seluruh endpoint bisnis berada di bawah prefiks versi mayor `/api/v1` (`/api/v1/
 
 ## Kualitas Kode, Audit Dependensi, Build, dan Pengujian
 
-Seluruh skrip verifikasi dapat dijalankan dari root repositori `express-technical-test`:
+Seluruh skrip verifikasi dapat dijalankan dari root repositori `express-user-management`:
 
 ```bash
 npm audit
@@ -196,10 +196,10 @@ Skrip tambahan yang tersedia pada `package.json`:
 - `npm run lint` dan `npm run lint:fix` menjalankan ESLint v10 Flat Config (`eslint .` dan `eslint . --fix`) sesuai [eslint.config.mjs](./eslint.config.mjs).
 - `npm run format` dan `npm run format:fix` menjalankan Prettier v3 (`3.6.2`) pada `src/**/*.ts`, `prisma/**/*.ts`, dan `tests/**/*.ts` (`*.md` dikecualikan melalui `.prettierignore`).
 - `npm run test:unit` untuk menjalankan unit test tanpa ketergantungan MySQL/Redis.
-- `npm run test:integration` untuk menjalankan integration test terhadap `appdb_test` dan Redis DB index `1`.
+- `npm run test:integration` untuk menjalankan integration test terhadap `user_management_test` dan Redis DB index `1`.
 - `npm test` untuk menjalankan seluruh suite Vitest tanpa laporan cakupan.
 
-Konfigurasi Vitest v4 (`4.1.12`) pada [vitest.config.ts](./vitest.config.ts) bersama `@vitest/coverage-v8` (`4.1.12`) menetapkan ambang cakupan minimal `80%` untuk masing-masing metrik `Lines`, `Functions`, `Branches`, dan `Statements` (cakupan aktual terverifikasi: `12` berkas uji, `86` pengujian lulus; `Statements` `98.58%`, `Branches` `90.38%`, `Functions` `97.04%`, `Lines` `98.58%`). Versi Vitest dipertahankan pada cabang `4.x` demi kompatibilitas runtime Node.js 20 LTS (penjelasan pada [docs/KNOWN_ISSUES.md](./docs/KNOWN_ISSUES.md)). Sebelum menjalankan integration test, pastikan basis data uji `appdb_test` telah memiliki skema migrasi dan stored procedure sesuai `TEST_DATABASE_URL`, serta Redis dapat dijangkau pada `TEST_REDIS_URL`.
+Konfigurasi Vitest v4 (`4.1.12`) pada [vitest.config.ts](./vitest.config.ts) bersama `@vitest/coverage-v8` (`4.1.12`) menetapkan ambang cakupan minimal `80%` untuk masing-masing metrik `Lines`, `Functions`, `Branches`, dan `Statements` (cakupan aktual terverifikasi: `12` berkas uji, `86` pengujian lulus; `Statements` `98.58%`, `Branches` `90.38%`, `Functions` `97.04%`, `Lines` `98.58%`). Versi Vitest dipertahankan pada cabang `4.x` demi kompatibilitas runtime Node.js 20 LTS (penjelasan pada [docs/KNOWN_ISSUES.md](./docs/KNOWN_ISSUES.md)). Sebelum menjalankan integration test, pastikan basis data uji `user_management_test` telah memiliki skema migrasi dan stored procedure sesuai `TEST_DATABASE_URL`, serta Redis dapat dijangkau pada `TEST_REDIS_URL`.
 
 ## Dokumentasi Terkait
 

@@ -1,6 +1,6 @@
 # Standar API RESTful
 
-Dokumen ini menetapkan konvensi jalur URI, versi API, semantik HTTP, amplop respons, penanganan galat, autentikasi, otorisasi FGAC, paginasi, caching Redis, serta proteksi transport pada layanan backend `express-technical-test`.
+Dokumen ini menetapkan konvensi jalur URI, versi API, semantik HTTP, amplop respons, penanganan galat, autentikasi, otorisasi FGAC, paginasi, caching Redis, serta proteksi transport pada layanan backend `express-user-management`.
 
 ## 1. Base URL, Konvensi URI, dan Versi
 

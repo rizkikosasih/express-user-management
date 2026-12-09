@@ -1,5 +1,5 @@
 {
-  "name": "backend",
+  "name": "express-user-management",
   "version": "1.0.0",
   "main": "dist/server.js",
   "scripts": {
