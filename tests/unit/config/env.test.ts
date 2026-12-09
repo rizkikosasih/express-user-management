@@ -4,7 +4,7 @@ import { getEnv, loadEnv, resetEnvCache } from '../../../src/config/env';
 const VALID_ENV: NodeJS.ProcessEnv = {
   NODE_ENV: 'test',
   PORT: '4000',
-  DATABASE_URL: 'mysql://user:pass@127.0.0.1:3306/appdb',
+  DATABASE_URL: 'mysql://user:pass@127.0.0.1:3306/user_management',
   REDIS_URL: 'redis://127.0.0.1:6379/1',
   JWT_SECRET: 'a'.repeat(32),
   JWT_REFRESH_SECRET: 'b'.repeat(32),
@@ -24,7 +24,7 @@ describe('config/env', () => {
 
   it('parses valid environment configuration with multiple origins and defaults', () => {
     const config = loadEnv({
-      DATABASE_URL: 'mysql://user:pass@127.0.0.1:3306/appdb',
+      DATABASE_URL: 'mysql://user:pass@127.0.0.1:3306/user_management',
       REDIS_URL: 'rediss://127.0.0.1:6379/0',
       JWT_SECRET: 'a'.repeat(32),
       JWT_REFRESH_SECRET: 'b'.repeat(40),
@@ -34,7 +34,7 @@ describe('config/env', () => {
     expect(config).toEqual({
       NODE_ENV: 'development',
       PORT: 4000,
-      DATABASE_URL: 'mysql://user:pass@127.0.0.1:3306/appdb',
+      DATABASE_URL: 'mysql://user:pass@127.0.0.1:3306/user_management',
       REDIS_URL: 'rediss://127.0.0.1:6379/0',
       JWT_SECRET: 'a'.repeat(32),
       JWT_REFRESH_SECRET: 'b'.repeat(40),
@@ -99,7 +99,7 @@ describe('config/env', () => {
     expect(() =>
       loadEnv({
         ...VALID_ENV,
-        DATABASE_URL: 'postgres://user:pass@127.0.0.1:5432/appdb'
+        DATABASE_URL: 'postgres://user:pass@127.0.0.1:5432/user_management'
       })
     ).toThrow(/DATABASE_URL harus memakai skema mysql:\/\//);
   });

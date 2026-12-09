@@ -1,16 +1,16 @@
 # Log Pengembangan Harian (`DEV_LOG.md`)
 
-Catatan aktivitas teknis harian untuk repositori `express-technical-test` pada bulan aktif (Desember 2026).
+Catatan aktivitas teknis harian untuk repositori `express-user-management` pada bulan aktif (Desember 2026).
 
 ## 2026-12-10
 
-Branch aktif: `feat/implementasi-backend-technical-test`
+Branch aktif: `feat/implementasi-backend-user-management`
 
 ### Basis Data, Migrasi, Stored Procedure, Seeder, dan SQL Dump
 
-- Menjalankan `npx prisma generate` dan menerapkan migrasi awal Prisma (`prisma/migrations/20261209171811_init/migration.sql`) pada basis data `appdb` dan `appdb_test` dengan tabel `users`, tabel `audit_logs`, enum `Role`, foreign key `audit_logs_actor_id_fkey`, serta indeks B-Tree.
-- Menyesuaikan `prisma/apply-procedure.ts` agar memasang `sp_count_active_users_by_role` melalui `prisma db execute --stdin --schema prisma/schema.prisma` dengan resolusi nama basis data aktif via `SELECT DATABASE()`. Pendekatan ini menyelesaikan galat MySQL kode `1295` pada protokol prepared statement sekaligus mendukung eksekusi langsung ke `appdb_test` dari suite integration test.
-- Menjalankan seeder idempoten `npm run seed` (`prisma/seed.ts`) pada `appdb` dan memverifikasi hasil `CALL sp_count_active_users_by_role()` berjumlah `1` admin dan `5000` pengguna dummy aktif.
+- Menjalankan `npx prisma generate` dan menerapkan migrasi awal Prisma (`prisma/migrations/20261209171811_init/migration.sql`) pada basis data `user_management` dan `user_management_test` dengan tabel `users`, tabel `audit_logs`, enum `Role`, foreign key `audit_logs_actor_id_fkey`, serta indeks B-Tree.
+- Menyesuaikan `prisma/apply-procedure.ts` agar memasang `sp_count_active_users_by_role` melalui `prisma db execute --stdin --schema prisma/schema.prisma` dengan resolusi nama basis data aktif via `SELECT DATABASE()`. Pendekatan ini menyelesaikan galat MySQL kode `1295` pada protokol prepared statement sekaligus mendukung eksekusi langsung ke `user_management_test` dari suite integration test.
+- Menjalankan seeder idempoten `npm run seed` (`prisma/seed.ts`) pada `user_management` dan memverifikasi hasil `CALL sp_count_active_users_by_role()` berjumlah `1` admin dan `5000` pengguna dummy aktif.
 - Menghasilkan `prisma/dump.sql` melalui `npm run db:dump` (`scripts/db-dump.sh`) berisi DDL tabel, indeks, relasi, dan routine `sp_count_active_users_by_role` tanpa klausa `DEFINER` dan tanpa kredensial.
 
 ### Layanan Backend RESTful API
@@ -34,7 +34,7 @@ Branch aktif: `feat/implementasi-backend-technical-test`
 - Memigrasikan skema validasi Zod v3 ke Zod v4 pada [src/config/env.ts](./src/config/env.ts), [src/utils/validation.ts](./src/utils/validation.ts), [src/middlewares/validate.middleware.ts](./src/middlewares/validate.middleware.ts), dan [tests/unit/middlewares/auth-rbac-error.test.ts](./tests/unit/middlewares/auth-rbac-error.test.ts) dengan mengganti `required_error`/`invalid_type_error` ke opsi `error`, `z.ZodIssueCode.custom` ke `'custom'`, menyederhanakan generik `z.ZodType`, dan menormalisasi `issue.path.map(String).join('.')` sambil mempertahankan seluruh pesan galat Bahasa Indonesia dan kontrak respons `{ message: "Invalid Input", validations }`.
 - Memigrasikan linter dari `.eslintrc.js` (ESLint 8, berkas dihapus) ke ESLint 10 (`10.16.0`) Flat Config pada [eslint.config.mjs](./eslint.config.mjs) memakai `@eslint/js` (`10.0.1`), `typescript-eslint` (`8.75.0`), `eslint-config-prettier` (`10.2.0`), dan `globals` (`17.15.0`) dengan penegakan `@typescript-eslint/no-explicit-any: "error"` serta skrip `lint` (`eslint .`) dan `lint:fix` (`eslint . --fix`).
 - Memverifikasi seluruh pemeriksaan pascaremediasi: `npm audit` (0 kerentanan), `npm audit --omit=dev` (0 kerentanan), `npm run typecheck`, `npm run lint`, `npm run format`, `npm run build`, `npm run db:procedure`, `npm run seed`, `npm run test:coverage` (`12` berkas uji, `85` pengujian lulus; cakupan v8 Lines `98.52%`, Statements `98.52%`, Functions `96.95%`, Branches `90.3%`), serta build Docker produksi (`docker compose -f docker-compose.yml build backend`) dan pengembangan (`docker compose build backend`) pada image `node:20-alpine3.21`.
-- Menyelaraskan dokumentasi versi stack teknologi, perintah audit dependensi, serta catatan kendala teknis pada [README.md](./README.md), [docs/KNOWN_ISSUES.md](./docs/KNOWN_ISSUES.md), dan `PRD.md` pada repositori induk `workspace-technical-test`.
+- Menyelaraskan dokumentasi versi stack teknologi, perintah audit dependensi, serta catatan kendala teknis pada [README.md](./README.md), [docs/KNOWN_ISSUES.md](./docs/KNOWN_ISSUES.md), dan `PRD.md` pada repositori induk `workspace-user-management`.
 
 ### Kebijakan Kompleksitas Kata Sandi, Filter Status, dan Pemulihan Pengguna Terhapus Lunak
 
@@ -45,3 +45,12 @@ Branch aktif: `feat/kebijakan-sandi-dan-soft-delete`
 - Menambahkan permission `users:restore:any` ke matriks `ROLE_PERMISSIONS.admin` (total 13 izin admin) pada [src/config/permissions.ts](./src/config/permissions.ts) serta endpoint `POST /api/v1/users/:id/restore` di [src/controllers/user.controller.ts](./src/controllers/user.controller.ts), [src/routes/user.route.ts](./src/routes/user.route.ts), dan [src/config/swagger.ts](./src/config/swagger.ts) lengkap dengan transaksi Prisma pencatat `audit_logs` (`action: RESTORE`), penanganan konflik `409` saat akun sudah aktif, serta invalidasi cache Redis `users:list:version` dan `users:detail:<id>`.
 - Memperbarui unit test dan integration test pada `tests/unit/` dan `tests/integration/users.integration.test.ts` serta memverifikasi kelulusan penuh: `npm audit` dan `npm audit --omit=dev` (`0 vulnerabilities`), `typecheck`, `lint`, `format`, `build`, dan `npm run test:coverage` (`12` berkas uji, `86` pengujian lulus; `Statements` `98.58%`, `Branches` `90.38%`, `Functions` `97.04%`, `Lines` `98.58%`).
 - Menyelaraskan dokumentasi kontrak API di [README.md](./README.md), [docs/api/STANDARDIZATION.md](./docs/api/STANDARDIZATION.md), dan [docs/api/contracts/users.md](./docs/api/contracts/users.md).
+
+### Penamaan Ulang Identitas Layanan dan Skema Basis Data
+
+Branch aktif: `chore/rename-backend-user-management`
+
+- Mengubah identitas paket di [package.json](./package.json) dan [package-lock.json](./package-lock.json) dari `backend` menjadi `express-user-management` tanpa mengubah daftar maupun versi dependensi.
+- Memindahkan target skema basis data MySQL ke `user_management` dan `user_management_test` ber-collation `utf8mb4_unicode_ci` pada [.env.example](./.env.example), penjaga isolasi [tests/integration/setup.ts](./tests/integration/setup.ts), dan seluruh fixture unit test terkait.
+- Menerapkan migrasi Prisma, memasang stored procedure `sp_count_active_users_by_role`, menjalankan seeder pada `user_management`, serta menghasilkan ulang [prisma/dump.sql](./prisma/dump.sql) melalui `npm run db:dump` tanpa klausa `DEFINER` maupun rujukan skema lama.
+- Menyelaraskan dokumentasi pada [README.md](./README.md), [docs/api/STANDARDIZATION.md](./docs/api/STANDARDIZATION.md), [docs/database/ERD.md](./docs/database/ERD.md), dan [docs/KNOWN_ISSUES.md](./docs/KNOWN_ISSUES.md) ke domain `express-user-management`.

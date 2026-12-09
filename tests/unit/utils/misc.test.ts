@@ -21,7 +21,7 @@ describe('utils/hash, async-handler, and redis helpers', () => {
 
     Object.assign(process.env, {
       NODE_ENV: 'test',
-      DATABASE_URL: 'mysql://u:p@127.0.0.1:3306/appdb',
+      DATABASE_URL: 'mysql://u:p@127.0.0.1:3306/user_management',
       REDIS_URL: 'redis://127.0.0.1:6379/1',
       JWT_SECRET: 'a'.repeat(32),
       JWT_REFRESH_SECRET: 'b'.repeat(32),

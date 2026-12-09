@@ -82,7 +82,7 @@ describe('utils/jwt', () => {
   it('reads secrets from validated env when explicit secret argument is omitted', () => {
     Object.assign(process.env, {
       NODE_ENV: 'test',
-      DATABASE_URL: 'mysql://user:pass@127.0.0.1:3306/appdb',
+      DATABASE_URL: 'mysql://user:pass@127.0.0.1:3306/user_management',
       REDIS_URL: 'redis://127.0.0.1:6379/1',
       JWT_SECRET: ACCESS_SECRET,
       JWT_REFRESH_SECRET: REFRESH_SECRET,

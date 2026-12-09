@@ -1,6 +1,6 @@
 # Katalog Kendala Teknis dan Mitigasi
 
-Dokumen ini mencatat perilaku teknis spesifik pada MySQL 8.0, Prisma ORM, Redis, sesi HTTP, serta runtime pengujian dan eksekusi TypeScript di layanan `express-technical-test` beserta solusi yang diterapkan di kode sumber.
+Dokumen ini mencatat perilaku teknis spesifik pada MySQL 8.0, Prisma ORM, Redis, sesi HTTP, serta runtime pengujian dan eksekusi TypeScript di layanan `express-user-management` beserta solusi yang diterapkan di kode sumber.
 
 ## 1. Kunci Posisional (`f0`/`f1`) dan Tipe `BigInt` pada Prisma MySQL `$queryRaw` untuk Stored Procedure
 
@@ -24,7 +24,7 @@ Gejala: Menambahkan properti `mode: 'insensitive'` pada filter `contains` Prisma
 
 Akar masalah: Opsi `mode: 'insensitive'` pada Prisma Client hanya tersedia untuk provider PostgreSQL dan MongoDB. Pada MySQL, kepekaan huruf besar-kecil diatur oleh collation kolom atau tabel (bawaan MySQL 8.0 memakai `utf8mb4_0900_ai_ci` atau `utf8mb4_unicode_ci` yang bersifat case-insensitive).
 
-Mitigasi yang diterapkan: Fungsi `buildWhere()` di [user.repository.ts](../src/repositories/user.repository.ts) memakai `{ contains: filter.q }` tanpa properti `mode` pada pencarian `username` dan `name`. Pastikan skema basis data `appdb` dan `appdb_test` dibuat memakai collation case-insensitive (`utf8mb4_0900_ai_ci` atau `utf8mb4_unicode_ci`) agar kueri parameter `q` tetap cocok tanpa membedakan huruf kapital.
+Mitigasi yang diterapkan: Fungsi `buildWhere()` di [user.repository.ts](../src/repositories/user.repository.ts) memakai `{ contains: filter.q }` tanpa properti `mode` pada pencarian `username` dan `name`. Pastikan skema basis data `user_management` dan `user_management_test` dibuat memakai collation case-insensitive (`utf8mb4_0900_ai_ci` atau `utf8mb4_unicode_ci`) agar kueri parameter `q` tetap cocok tanpa membedakan huruf kapital.
 
 ## 4. Klausa `DEFINER` pada Berkas Dump Stored Procedure MySQL
 
@@ -48,7 +48,7 @@ Gejala: Eksekusi pernyataan `DROP PROCEDURE` atau `CREATE PROCEDURE` melalui `pr
 
 Akar masalah: Protokol eksekusi prepared statement yang dipakai client Prisma untuk kueri mentah tidak mendukung pernyataan definisi routine (`CREATE PROCEDURE` dan `DROP PROCEDURE`) di MySQL.
 
-Mitigasi yang diterapkan: Skrip [apply-procedure.ts](../prisma/apply-procedure.ts) (`npm run db:procedure`) mengeksekusi definisi SQL stored procedure melalui CLI `prisma db execute --stdin --schema prisma/schema.prisma`. Saat dipanggil dari kode pengujian (`applyStoredProcedure(testPrisma)`), skrip memeriksa nama basis data aktif lewat `SELECT DATABASE()` untuk mencocokkan target ke `TEST_DATABASE_URL` (`appdb_test`) sehingga pemasangan routine pada basis data utama maupun basis data pengujian berjalan tanpa galat protokol prepared statement.
+Mitigasi yang diterapkan: Skrip [apply-procedure.ts](../prisma/apply-procedure.ts) (`npm run db:procedure`) mengeksekusi definisi SQL stored procedure melalui CLI `prisma db execute --stdin --schema prisma/schema.prisma`. Saat dipanggil dari kode pengujian (`applyStoredProcedure(testPrisma)`), skrip memeriksa nama basis data aktif lewat `SELECT DATABASE()` untuk mencocokkan target ke `TEST_DATABASE_URL` (`user_management_test`) sehingga pemasangan routine pada basis data utama maupun basis data pengujian berjalan tanpa galat protokol prepared statement.
 
 ## 7. Pembatasan Versi `vitest@^4.1.12` pada Runtime Node.js 20 LTS
 

@@ -25,8 +25,8 @@ function resolveTestUrls(): { databaseUrl: string; redisUrl: string } {
   const databaseUrl = process.env.TEST_DATABASE_URL;
   const redisUrl = process.env.TEST_REDIS_URL ?? 'redis://127.0.0.1:6379/1';
 
-  if (!databaseUrl || !databaseUrl.includes('appdb_test')) {
-    throw new Error('TEST_DATABASE_URL harus mengarah ke database terisolasi appdb_test');
+  if (!databaseUrl || !databaseUrl.includes('user_management_test')) {
+    throw new Error('TEST_DATABASE_URL harus mengarah ke database terisolasi user_management_test');
   }
   if (!redisUrl.endsWith('/1')) {
     throw new Error('TEST_REDIS_URL harus mengarah ke Redis DB index 1');
