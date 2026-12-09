@@ -22,7 +22,7 @@ Kebijakan kompatibilitas versi: penghapusan field respons, perubahan tipe data, 
 | Metode | Kegunaan | Idempoten | Kode Status Sukses |
 | :--- | :--- | :---: | :--- |
 | `GET` | Membaca resource, daftar terpaginasi, ringkasan, atau aliran ekspor CSV | Ya | `200 OK` |
-| `POST` | Membuat resource baru atau menjalankan aksi autentikasi sesi | Tidak | `201 Created` (dengan header `Location`), `200 OK` (`/login`, `/refresh`), `204 No Content` (`/logout`) |
+| `POST` | Membuat resource baru, memulihkan akun, atau menjalankan aksi autentikasi sesi | Tidak | `201 Created` (dengan header `Location`), `200 OK` (`/login`, `/refresh`, `/restore`), `204 No Content` (`/logout`) |
 | `PUT` | Mengganti profil secara utuh atau mengganti kata sandi | Ya | `200 OK` (profil), `204 No Content` (kata sandi) |
 | `PATCH` | Mengubah sebagian field profil pengguna | Tidak | `200 OK` |
 | `DELETE` | Menghapus lunak pengguna (`deleted_at`) | Ya | `204 No Content` |
@@ -38,7 +38,7 @@ Kebijakan kompatibilitas versi: penghapusan field respons, perubahan tipe data, 
 | `403 Forbidden` | `{ "message": "Forbidden" }` | Peran tidak memiliki permission FGAC, akses data milik pengguna lain tanpa izin `*:any`, percobaan eskalasi `role`, atau admin mencoba menghapus akun sendiri |
 | `404 Not Found` | `{ "message": "User tidak ditemukan" }` | ID pengguna tidak ditemukan atau sudah berstatus dihapus lunak |
 | `404 Not Found` | `{ "message": "Resource tidak ditemukan" }` | Jalur endpoint tidak terdaftar pada router aplikasi |
-| `409 Conflict` | `{ "message": "Username sudah digunakan" }` | Konflik keunikan kolom `username` (termasuk terhadap akun terhapus lunak) |
+| `409 Conflict` | `{ "message": "Username sudah digunakan" }` atau `{ "message": "Pengguna sudah dalam status aktif" }` | Konflik keunikan kolom `username` (termasuk terhadap akun terhapus lunak) atau pemulihan terhadap pengguna yang masih aktif |
 | `429 Too Many Requests` | `{ "message": "Terlalu banyak permintaan, coba lagi nanti" }` | Melebihi kuota rate limiter per IP |
 | `500 Internal Server Error` | `{ "message": "Internal Server Error" }` | Galat internal tak terduga; detail stack trace dan SQL dicatat di log server, tidak dikirim ke klien |
 | `503 Service Unavailable` | `{ "status": "degraded", "services": { ... }, "timestamp": "..." }` | Hanya pada `GET /api/v1/health` ketika MySQL atau Redis gagal dijangkau |
@@ -136,19 +136,22 @@ Otorisasi menggabungkan peran (`admin` dan `user`) dengan kebijakan Fine-Grained
 | `users:password:any` | Ya | Tidak | Mengubah kata sandi pengguna mana pun |
 | `users:password:own` | Ya | Ya | Mengubah kata sandi sendiri (`params.id === actor.id`) |
 | `users:delete:any` | Ya | Tidak | Menghapus lunak pengguna lain (penghapusan diri sendiri ditolak `403`) |
+| `users:restore:any` | Ya | Tidak | Memulihkan pengguna berstatus terhapus lunak (`deleted_at = null`) |
 
-## 6. Paginasi, Pengurutan, dan Caching Redis
+## 6. Kebijakan Kompleksitas Kata Sandi, Paginasi, Pengurutan, dan Caching Redis
 
-Daftar pengguna menerapkan offset-based pagination dengan parameter `page` (bilangan bulat minimal `1`, default `1`) dan `limit` (bilangan bulat `1` sampai `100`, default `10`).
+Kebijakan kompleksitas kata sandi mewajibkan panjang `8` sampai `100` karakter serta minimal 1 huruf besar (`A-Z`), 1 huruf kecil (`a-z`), 1 angka (`0-9`), dan 1 simbol (`[^A-Za-z0-9]`). Aturan ini ditegakkan pada `POST /api/v1/users` dan `PUT /api/v1/users/:id/password`, sedangkan `POST /api/v1/auth/login` dan verifikasi `confirm_password` pada `DELETE /api/v1/users/:id` tetap menerima panjang minimal `8` sampai `100` karakter agar akun lama/seeder tidak terkunci.
+
+Daftar pengguna menerapkan offset-based pagination dengan parameter `page` (bilangan bulat minimal `1`, default `1`), `limit` (bilangan bulat `1` sampai `100`, default `10`), serta filter status `status` (`active`, `deleted`, atau `all`; default `active`).
 
 Pengurutan hanya menerima kolom dalam allowlist (`id`, `username`, `name`, `role`, `created_at`, `updated_at`; default `created_at`) dengan arah `asc` atau `desc` (default `desc`). Untuk kolom selain `id`, kueri menambahkan tie-breaker deterministik berdasarkan `id` dengan arah yang sama agar urutan antar indeks paginasi tetap konsisten.
 
 Layanan menerapkan cache Redis ber-TTL 60 detik pada dua titik baca utama:
 
-- Daftar pengguna (`GET /api/v1/users`) memakai counter versi `users:list:version` dan kunci `users:list:v<version>:<sha256-query>`.
+- Daftar pengguna (`GET /api/v1/users`) memakai counter versi `users:list:version` dan kunci `users:list:v<version>:<sha256-query>` (hash menyertakan parameter `status` untuk mencegah tabrakan cache antar filter status).
 - Detail pengguna (`GET /api/v1/users/:id`) memakai kunci `users:detail:<id>`.
 
-Setiap mutasi (`POST`, `PUT`, `PATCH`, `PUT /password`, `DELETE`) menginvalidasi cache secara O(1) dengan `INCR users:list:version` dan `DEL users:detail:<id>` tanpa menjalankan perintah pemindaian global `KEYS *`.
+Setiap mutasi (`POST /users`, `PUT`, `PATCH`, `PUT /password`, `DELETE`, `POST /restore`) menginvalidasi cache secara O(1) dengan `INCR users:list:version` dan `DEL users:detail:<id>` tanpa menjalankan perintah pemindaian global `KEYS *`.
 
 ## 7. Proteksi Transport, Rate Limiting, dan Logging
 

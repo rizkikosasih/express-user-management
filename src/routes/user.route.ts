@@ -96,5 +96,13 @@ export function createUserRouter(
     asyncHandler(userController.deleteUser)
   );
 
+  router.post(
+    '/:id/restore',
+    authHandler,
+    validateRequest({ params: userIdParamSchema }),
+    authorize({ anyPermission: 'users:restore:any' }),
+    asyncHandler(userController.restoreUser)
+  );
+
   return router;
 }

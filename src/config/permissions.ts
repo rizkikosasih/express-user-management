@@ -12,7 +12,8 @@ export type Permission =
   | 'users:edit:role'
   | 'users:password:any'
   | 'users:password:own'
-  | 'users:delete:any';
+  | 'users:delete:any'
+  | 'users:restore:any';
 
 export const ROLE_PERMISSIONS: Record<Role, ReadonlySet<Permission>> = {
   admin: new Set<Permission>([
@@ -27,7 +28,8 @@ export const ROLE_PERMISSIONS: Record<Role, ReadonlySet<Permission>> = {
     'users:edit:role',
     'users:password:any',
     'users:password:own',
-    'users:delete:any'
+    'users:delete:any',
+    'users:restore:any'
   ]),
   user: new Set<Permission>(['users:read:own', 'users:edit:own', 'users:password:own'])
 };

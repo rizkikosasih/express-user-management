@@ -34,7 +34,13 @@ const SORT_FIELD_MAP: Record<
 };
 
 function buildWhere(filter: UserListFilter): Prisma.usersWhereInput {
-  const where: Prisma.usersWhereInput = { deleted_at: null };
+  const where: Prisma.usersWhereInput = {};
+
+  if (filter.status === 'deleted') {
+    where.deleted_at = { not: null };
+  } else if (filter.status !== 'all') {
+    where.deleted_at = null;
+  }
 
   if (filter.role) {
     where.role = filter.role;
@@ -86,6 +92,17 @@ export class UserRepository {
     const client = tx ?? this.prisma;
     return client.users.findFirst({
       where: { id, deleted_at: null },
+      select: PUBLIC_USER_SELECT
+    });
+  }
+
+  async findByIdIncludingDeleted(
+    id: number,
+    tx?: Prisma.TransactionClient
+  ): Promise<PublicUser | null> {
+    const client = tx ?? this.prisma;
+    return client.users.findFirst({
+      where: { id },
       select: PUBLIC_USER_SELECT
     });
   }
@@ -202,6 +219,18 @@ export class UserRepository {
       where: { id },
       data: {
         deleted_at: new Date(),
+        updated_by: updatedBy
+      },
+      select: PUBLIC_USER_SELECT
+    });
+  }
+
+  async restore(id: number, updatedBy: number, tx?: Prisma.TransactionClient): Promise<PublicUser> {
+    const client = tx ?? this.prisma;
+    return client.users.update({
+      where: { id },
+      data: {
+        deleted_at: null,
         updated_by: updatedBy
       },
       select: PUBLIC_USER_SELECT

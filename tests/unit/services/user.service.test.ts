@@ -45,12 +45,14 @@ function createServiceHarness(): {
   userRepository: {
     findPaginated: ReturnType<typeof vi.fn>;
     findActiveById: ReturnType<typeof vi.fn>;
+    findByIdIncludingDeleted: ReturnType<typeof vi.fn>;
     findPasswordHashById: ReturnType<typeof vi.fn>;
     existsByUsername: ReturnType<typeof vi.fn>;
     create: ReturnType<typeof vi.fn>;
     modify: ReturnType<typeof vi.fn>;
     modifyPassword: ReturnType<typeof vi.fn>;
     softDelete: ReturnType<typeof vi.fn>;
+    restore: ReturnType<typeof vi.fn>;
     findChunkForExport: ReturnType<typeof vi.fn>;
     countActiveUsersByRole: ReturnType<typeof vi.fn>;
   };
@@ -72,12 +74,14 @@ function createServiceHarness(): {
   const userRepository = {
     findPaginated: vi.fn(),
     findActiveById: vi.fn(),
+    findByIdIncludingDeleted: vi.fn(),
     findPasswordHashById: vi.fn(),
     existsByUsername: vi.fn(),
     create: vi.fn(),
     modify: vi.fn(),
     modifyPassword: vi.fn().mockResolvedValue(undefined),
     softDelete: vi.fn(),
+    restore: vi.fn(),
     findChunkForExport: vi.fn(),
     countActiveUsersByRole: vi.fn()
   };
@@ -406,6 +410,48 @@ describe('services/audit.service and services/user.service', () => {
           entity: 'users',
           entityId: 2,
           action: 'DELETE'
+        }),
+        expect.anything()
+      );
+      expect(redis.incr).toHaveBeenCalledWith(USERS_LIST_VERSION_KEY);
+      expect(redis.del).toHaveBeenCalledWith(`${USERS_DETAIL_KEY_PREFIX}2`);
+    });
+
+    it('restores soft-deleted user, records RESTORE audit log, and rejects missing or already active targets', async () => {
+      const { userRepository, auditRepository, redis, service } = createServiceHarness();
+
+      userRepository.findByIdIncludingDeleted.mockResolvedValueOnce(null);
+      await expect(service.restoreUser(ADMIN_ACTOR, 999)).rejects.toThrow(NotFoundError);
+
+      userRepository.findByIdIncludingDeleted.mockResolvedValueOnce(buildPublicUser({ id: 2 }));
+      await expect(service.restoreUser(ADMIN_ACTOR, 2)).rejects.toThrow(ConflictError);
+
+      const deletedUser = buildPublicUser({
+        id: 2,
+        deleted_at: new Date('2026-04-01T00:00:00.000Z')
+      });
+      const restoredUser = buildPublicUser({ id: 2, deleted_at: null, updated_by: ADMIN_ACTOR.id });
+      userRepository.findByIdIncludingDeleted.mockResolvedValueOnce(deletedUser);
+      userRepository.restore.mockResolvedValueOnce(restoredUser);
+
+      const result = await service.restoreUser(ADMIN_ACTOR, 2);
+
+      expect(result).toEqual(restoredUser);
+      expect(userRepository.restore).toHaveBeenCalledWith(2, ADMIN_ACTOR.id, expect.anything());
+      expect(auditRepository.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          actorId: ADMIN_ACTOR.id,
+          entity: 'users',
+          entityId: 2,
+          action: 'RESTORE',
+          before: expect.objectContaining({
+            id: 2,
+            deleted_at: '2026-04-01T00:00:00.000Z'
+          }),
+          after: expect.objectContaining({
+            id: 2,
+            deleted_at: null
+          })
         }),
         expect.anything()
       );

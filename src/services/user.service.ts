@@ -76,6 +76,7 @@ function hashListQuery(query: UserListQuery): string {
     limit: query.limit,
     q: query.q ?? null,
     role: query.role ?? null,
+    status: query.status ?? 'active',
     createdFrom: query.createdFrom ? query.createdFrom.toISOString() : null,
     createdTo: query.createdTo ? query.createdTo.toISOString() : null,
     sortBy: query.sortBy,
@@ -364,6 +365,35 @@ export class UserService {
     });
 
     await this.invalidateCache(targetId);
+  }
+
+  async restoreUser(actor: AuthenticatedUser, targetId: number): Promise<PublicUser> {
+    const existing = await this.userRepository.findByIdIncludingDeleted(targetId);
+    if (!existing) {
+      throw new NotFoundError();
+    }
+    if (existing.deleted_at === null) {
+      throw new ConflictError('Pengguna sudah dalam status aktif');
+    }
+
+    const restored = await this.prisma.$transaction(async (tx) => {
+      const user = await this.userRepository.restore(targetId, actor.id, tx);
+      await this.auditService.record(
+        {
+          actorId: actor.id,
+          entity: 'users',
+          entityId: targetId,
+          action: 'RESTORE',
+          before: existing,
+          after: user
+        },
+        tx
+      );
+      return user;
+    });
+
+    await this.invalidateCache(targetId);
+    return restored;
   }
 
   private async *fetchExportChunks(

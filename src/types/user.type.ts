@@ -18,10 +18,12 @@ export interface AuthUserRecord extends PublicUser {
 
 export type UserSortField = 'id' | 'username' | 'name' | 'role' | 'created_at' | 'updated_at';
 export type SortDirection = 'asc' | 'desc';
+export type UserStatusFilter = 'active' | 'deleted' | 'all';
 
 export interface UserListFilter {
   q?: string;
   role?: Role;
+  status?: UserStatusFilter;
   createdFrom?: Date;
   createdTo?: Date;
 }
@@ -55,7 +57,7 @@ export interface RoleSummaryItem {
   total: number;
 }
 
-export type AuditAction = 'CREATE' | 'UPDATE' | 'UPDATE_PASSWORD' | 'DELETE';
+export type AuditAction = 'CREATE' | 'UPDATE' | 'UPDATE_PASSWORD' | 'DELETE' | 'RESTORE';
 
 export interface CreateUserInput {
   name: string;

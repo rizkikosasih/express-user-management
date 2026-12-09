@@ -22,6 +22,13 @@ const filterSortParameters = [
     description: 'Filter berdasarkan peran pengguna'
   },
   {
+    name: 'status',
+    in: 'query',
+    required: false,
+    schema: { type: 'string', enum: ['active', 'deleted', 'all'], default: 'active' },
+    description: 'Filter status akun (active, deleted, atau all)'
+  },
+  {
     name: 'createdFrom',
     in: 'query',
     required: false,
@@ -221,7 +228,14 @@ export const openApiSpec: Record<string, unknown> = {
         properties: {
           name: { type: 'string', minLength: 4, maxLength: 100 },
           username: { type: 'string', minLength: 4, maxLength: 100 },
-          password: { type: 'string', minLength: 8, maxLength: 100, format: 'password' },
+          password: {
+            type: 'string',
+            minLength: 8,
+            maxLength: 100,
+            format: 'password',
+            description:
+              'Wajib minimal 8 karakter dengan huruf besar, huruf kecil, angka, dan simbol'
+          },
           confirm_password: { type: 'string', minLength: 8, maxLength: 100, format: 'password' },
           role: { $ref: '#/components/schemas/Role' }
         }
@@ -248,7 +262,14 @@ export const openApiSpec: Record<string, unknown> = {
         type: 'object',
         required: ['password', 'confirm_password'],
         properties: {
-          password: { type: 'string', minLength: 8, maxLength: 100, format: 'password' },
+          password: {
+            type: 'string',
+            minLength: 8,
+            maxLength: 100,
+            format: 'password',
+            description:
+              'Wajib minimal 8 karakter dengan huruf besar, huruf kecil, angka, dan simbol'
+          },
           confirm_password: { type: 'string', minLength: 8, maxLength: 100, format: 'password' }
         }
       },
@@ -696,6 +717,30 @@ export const openApiSpec: Record<string, unknown> = {
           '401': { $ref: '#/components/responses/Unauthorized' },
           '403': { $ref: '#/components/responses/Forbidden' },
           '404': { $ref: '#/components/responses/NotFound' },
+          '429': { $ref: '#/components/responses/TooManyRequests' }
+        }
+      }
+    },
+    '/api/v1/users/{id}/restore': {
+      post: {
+        tags: ['Users'],
+        summary: 'Pulihkan akun pengguna berstatus soft delete',
+        security: [{ bearerAuth: [] }],
+        parameters: [userIdParameter],
+        responses: {
+          '200': {
+            description: 'Akun pengguna berhasil dipulihkan ke status aktif',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/UserDetailResponse' }
+              }
+            }
+          },
+          '400': { $ref: '#/components/responses/ValidationError' },
+          '401': { $ref: '#/components/responses/Unauthorized' },
+          '403': { $ref: '#/components/responses/Forbidden' },
+          '404': { $ref: '#/components/responses/NotFound' },
+          '409': { $ref: '#/components/responses/Conflict' },
           '429': { $ref: '#/components/responses/TooManyRequests' }
         }
       }

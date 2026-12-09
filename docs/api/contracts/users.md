@@ -6,15 +6,16 @@ Dokumen ini merinci seluruh endpoint manajemen pengguna di bawah `/api/v1/users`
 
 | Metode | Jalur | Permission FGAC | Status Sukses | Keterangan |
 | :--- | :--- | :--- | :--- | :--- |
-| `GET` | `/api/v1/users` | `users:list` | `200 OK` | Daftar pengguna aktif terpaginasi, filter, sort, cache Redis 60 detik |
+| `GET` | `/api/v1/users` | `users:list` | `200 OK` | Daftar pengguna terpaginasi (`status`: `active`/`deleted`/`all`), filter, sort, cache Redis 60 detik |
 | `GET` | `/api/v1/users/summary` | `users:summary` | `200 OK` | Ringkasan jumlah pengguna aktif per peran via `sp_count_active_users_by_role` |
-| `GET` | `/api/v1/users/export` | `users:export` | `200 OK` | Aliran unduhan CSV potongan 500 baris sesuai filter dan urutan |
+| `GET` | `/api/v1/users/export` | `users:export` | `200 OK` | Aliran unduhan CSV potongan 500 baris sesuai filter (`status`, `q`, `role`, tanggal) dan urutan |
 | `GET` | `/api/v1/users/:id` | `users:read:any` atau `users:read:own` | `200 OK` | Detail satu pengguna aktif, cache Redis 60 detik |
-| `POST` | `/api/v1/users` | `users:create` | `201 Created` | Pembuatan pengguna baru + header `Location` + audit `CREATE` |
+| `POST` | `/api/v1/users` | `users:create` | `201 Created` | Pembuatan pengguna baru (validasi kompleksitas sandi) + header `Location` + audit `CREATE` |
 | `PUT` | `/api/v1/users/:id` | `users:edit:any` atau `users:edit:own` + guard `users:edit:role` | `200 OK` | Penggantian utuh profil + audit `UPDATE` |
 | `PATCH` | `/api/v1/users/:id` | `users:edit:any` atau `users:edit:own` + guard `users:edit:role` | `200 OK` | Mutasi parsial profil + audit `UPDATE` |
-| `PUT` | `/api/v1/users/:id/password` | `users:password:any` atau `users:password:own` | `204 No Content` | Pengubahan kata sandi + audit `UPDATE_PASSWORD` |
+| `PUT` | `/api/v1/users/:id/password` | `users:password:any` atau `users:password:own` | `204 No Content` | Pengubahan kata sandi (validasi kompleksitas sandi) + audit `UPDATE_PASSWORD` |
 | `DELETE` | `/api/v1/users/:id` | `users:delete:any` | `204 No Content` | Penghapusan lunak (`deleted_at`) + verifikasi `confirm_password` admin + audit `DELETE` |
+| `POST` | `/api/v1/users/:id/restore` | `users:restore:any` | `200 OK` | Pemulihan pengguna terhapus lunak (`deleted_at = null`) + audit `RESTORE` |
 | `GET` | `/api/v1/health` | Publik | `200 OK` / `503` | Pemeriksaan konektivitas MySQL dan Redis |
 | `GET` | `/api/docs` | Publik | `200 OK` | Antarmuka Swagger UI OpenAPI 3.0.3 |
 | `GET` | `/api/docs.json` | Publik | `200 OK` | Dokumen spesifikasi OpenAPI 3.0.3 JSON |
@@ -39,7 +40,7 @@ Seluruh respons JSON pengguna mengembalikan sembilan atribut berikut tanpa perna
 
 ## 1. Daftar Pengguna (`GET /api/v1/users`)
 
-Mengembalikan daftar pengguna aktif (`deleted_at IS NULL`) dengan paginasi offset, penyaringan, pengurutan allowlist, serta cache Redis TTL 60 detik berbasis counter versi `users:list:version`. Hanya peran `admin` (`users:list`) yang diizinkan mengakses endpoint ini.
+Mengembalikan daftar pengguna dengan penyaringan status (`deleted_at IS NULL` untuk `active`, `deleted_at IS NOT NULL` untuk `deleted`, atau seluruh baris untuk `all`), paginasi offset, pencarian, pengurutan allowlist, serta cache Redis TTL 60 detik berbasis counter versi `users:list:version`. Hanya peran `admin` (`users:list`) yang diizinkan mengakses endpoint ini.
 
 ### Query Parameters
 
@@ -49,6 +50,7 @@ Mengembalikan daftar pengguna aktif (`deleted_at IS NULL`) dengan paginasi offse
 | `limit` | `integer` | `10` | Bilangan bulat `1` sampai `100` |
 | `q` | `string` | - | Pencarian parsial case-insensitive pada `username` dan `name`, panjang maksimal 100 karakter |
 | `role` | `enum` | - | Salah satu dari `admin` atau `user` |
+| `status` | `enum` | `active` | Salah satu dari `active` (`deleted_at IS NULL`), `deleted` (`deleted_at IS NOT NULL`), atau `all` |
 | `createdFrom` | `string` | - | Tanggal ISO 8601 atau `YYYY-MM-DD` (diperluas ke `T00:00:00.000Z`) |
 | `createdTo` | `string` | - | Tanggal ISO 8601 atau `YYYY-MM-DD` (diperluas ke `T23:59:59.999Z`), tidak boleh lebih awal dari `createdFrom` |
 | `sortBy` | `enum` | `created_at` | Allowlist: `id`, `username`, `name`, `role`, `created_at`, `updated_at` |
@@ -122,7 +124,7 @@ Mengalirkan daftar pengguna aktif dalam format CSV menggunakan `@fast-csv/format
 
 ### Query Parameters
 
-Menerima parameter penyaringan dan pengurutan yang sama seperti `GET /api/v1/users`: `q`, `role`, `createdFrom`, `createdTo`, `sortBy`, dan `sortDir` (tanpa `page` dan `limit`).
+Menerima parameter penyaringan dan pengurutan yang sama seperti `GET /api/v1/users`: `q`, `role`, `status` (`active`, `deleted`, atau `all`, default `active`), `createdFrom`, `createdTo`, `sortBy`, dan `sortDir` (tanpa `page` dan `limit`).
 
 ### Respons Sukses (`200 OK`)
 
@@ -196,7 +198,7 @@ Membuat akun pengguna baru dengan kata sandi ter-hash bcrypt, mencatat entri `au
 | :--- | :--- | :---: | :--- |
 | `name` | `string` | Ya | Spasi tepi dipangkas (`trim`), 4 sampai 100 karakter |
 | `username` | `string` | Ya | Spasi tepi dipangkas (`trim`), 4 sampai 100 karakter, unik global |
-| `password` | `string` | Ya | 8 sampai 100 karakter |
+| `password` | `string` | Ya | 8 sampai 100 karakter; wajib memuat minimal 1 huruf besar (`A-Z`), 1 huruf kecil (`a-z`), 1 angka (`0-9`), dan 1 simbol (`[^A-Za-z0-9]`) |
 | `confirm_password` | `string` | Ya | Harus persis sama dengan `password` |
 | `role` | `enum` | Ya | `admin` atau `user` |
 
@@ -354,7 +356,7 @@ Mengganti kata sandi akun aktif dengan hash bcrypt baru, mengisi `updated_by`, m
 
 | Field | Tipe | Wajib | Aturan |
 | :--- | :--- | :---: | :--- |
-| `password` | `string` | Ya | 8 sampai 100 karakter |
+| `password` | `string` | Ya | 8 sampai 100 karakter; wajib memuat minimal 1 huruf besar (`A-Z`), 1 huruf kecil (`a-z`), 1 angka (`0-9`), dan 1 simbol (`[^A-Za-z0-9]`) |
 | `confirm_password` | `string` | Ya | Harus persis sama dengan `password` |
 
 Contoh request:
@@ -414,7 +416,43 @@ Mengembalikan status `204 No Content` tanpa body.
 - `404 Not Found`: `{ "message": "User tidak ditemukan" }` bila target tidak ada atau sudah dihapus lunak.
 - `429 Too Many Requests`: melebihi batas rate limiter.
 
-## 10. Endpoint Operasional dan Dokumentasi
+## 10. Pemulihan Pengguna Terhapus Lunak (`POST /api/v1/users/:id/restore`)
+
+Memulihkan akun yang berstatus terhapus lunak (`deleted_at = null`, `updated_by = actor.id`), mencatat `audit_logs` (`action: RESTORE`, memuat snapshot `before` dan `after` tanpa `password_hash`) dalam satu transaksi MySQL, lalu menginvalidasi cache Redis (`users:list:version` dan `users:detail:<id>`).
+
+### Otorisasi dan Path Parameter
+
+- Hanya peran `admin` (`users:restore:any`) yang berwenang.
+- Path parameter `id`: bilangan bulat positif (`> 0`).
+
+### Respons Sukses (`200 OK`)
+
+```json
+{
+  "data": {
+    "id": 5002,
+    "username": "budi.santoso",
+    "name": "Budi Santoso",
+    "role": "user",
+    "created_by": 1,
+    "updated_by": 1,
+    "created_at": "2026-12-10T00:30:00.000Z",
+    "updated_at": "2026-12-10T01:00:00.000Z",
+    "deleted_at": null
+  }
+}
+```
+
+### Kondisi Galat
+
+- `400 Bad Request`: parameter `id` bukan bilangan bulat positif.
+- `401 Unauthorized`: token akses tidak sah.
+- `403 Forbidden`: aktor tidak memiliki permission `users:restore:any` (misal peran `user`).
+- `404 Not Found`: `{ "message": "User tidak ditemukan" }` bila ID tidak ada di basis data.
+- `409 Conflict`: `{ "message": "Pengguna sudah dalam status aktif" }` bila target belum dihapus lunak (`deleted_at` bernilai `null`).
+- `429 Too Many Requests`: melebihi batas rate limiter.
+
+## 11. Endpoint Operasional dan Dokumentasi
 
 ### Pemeriksaan Kesehatan Layanan (`GET /api/v1/health`)
 
