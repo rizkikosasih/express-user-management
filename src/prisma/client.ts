@@ -1,15 +1,22 @@
-import { PrismaClient } from "@prisma/client";
+import { PrismaClient } from '@prisma/client';
 
 const prisma = new PrismaClient();
 
-export const initPrisma = async () => {
-    try {
-        await prisma.$connect();
-        console.log("✅ Prisma connected");
-    } catch (err) {
-        console.error("❌ Prisma connection error:", err);
-        process.exit(1);
-    }
-};
+export async function initPrisma(client: PrismaClient = prisma): Promise<void> {
+  await client.$connect();
+}
+
+export async function disconnectPrisma(client: PrismaClient = prisma): Promise<void> {
+  await client.$disconnect();
+}
+
+export async function pingPrisma(client: PrismaClient = prisma): Promise<boolean> {
+  try {
+    await client.$queryRaw`SELECT 1`;
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 export default prisma;

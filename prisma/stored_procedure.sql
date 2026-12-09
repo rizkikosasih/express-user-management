@@ -5,6 +5,7 @@ BEGIN
 SELECT role, COUNT(*) as total
 FROM users
 WHERE deleted_at IS NULL
-GROUP BY role;
+GROUP BY role
+ORDER BY role ASC;
 END $$
 DELIMITER ;
