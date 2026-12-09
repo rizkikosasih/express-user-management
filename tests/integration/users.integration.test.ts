@@ -86,8 +86,8 @@ describe('integration/users, health, docs, and rate limiter', () => {
           .send({
             name: 'Blocked Create',
             username: 'blocked_create',
-            password: 'password123',
-            confirm_password: 'password123',
+            password: 'UserPassword1!',
+            confirm_password: 'UserPassword1!',
             role: 'user'
           })
       ).status
@@ -128,7 +128,14 @@ describe('integration/users, health, docs, and rate limiter', () => {
         await request(ctx.app)
           .put(`/api/v1/users/${user2.id}/password`)
           .set('Authorization', `Bearer ${user1Token}`)
-          .send({ password: 'newpassword1', confirm_password: 'newpassword1' })
+          .send({ password: 'NewPassword1!', confirm_password: 'NewPassword1!' })
+      ).status
+    ).toBe(403);
+    expect(
+      (
+        await request(ctx.app)
+          .post(`/api/v1/users/${user2.id}/restore`)
+          .set('Authorization', `Bearer ${user1Token}`)
       ).status
     ).toBe(403);
 
@@ -173,12 +180,12 @@ describe('integration/users, health, docs, and rate limiter', () => {
     const ownPassword = await request(ctx.app)
       .put(`/api/v1/users/${user1.id}/password`)
       .set('Authorization', `Bearer ${user1Token}`)
-      .send({ password: 'updatedPass1', confirm_password: 'updatedPass1' });
+      .send({ password: 'UpdatedPass1!', confirm_password: 'UpdatedPass1!' });
     expect(ownPassword.status).toBe(204);
 
     const relogin = await request(ctx.app)
       .post('/api/v1/auth/login')
-      .send({ username: 'fgac_user1', password: 'updatedPass1' });
+      .send({ username: 'fgac_user1', password: 'UpdatedPass1!' });
     expect(relogin.status).toBe(200);
 
     const selfDelete = await request(ctx.app)
@@ -242,6 +249,19 @@ describe('integration/users, health, docs, and rate limiter', () => {
     expect(filtered.status).toBe(200);
     expect(filtered.body.meta.totalData).toBe(1);
     expect(filtered.body.data[0].username).toBe('beta_member');
+
+    const deletedOnly = await request(ctx.app)
+      .get('/api/v1/users?status=deleted')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(deletedOnly.status).toBe(200);
+    expect(deletedOnly.body.meta.totalData).toBe(1);
+    expect(deletedOnly.body.data[0].username).toBe('ghost_member');
+
+    const allStatuses = await request(ctx.app)
+      .get('/api/v1/users?status=all&sortBy=id&sortDir=asc')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(allStatuses.status).toBe(200);
+    expect(allStatuses.body.meta.totalData).toBe(4);
 
     const badSort = await request(ctx.app)
       .get('/api/v1/users?sortBy=password_hash')
@@ -344,8 +364,8 @@ describe('integration/users, health, docs, and rate limiter', () => {
       .send({
         name: 'Cache Post User',
         username: 'cache_post_user',
-        password: 'password123',
-        confirm_password: 'password123',
+        password: 'Password123!',
+        confirm_password: 'Password123!',
         role: 'user'
       });
     expect(postCreate.status).toBe(201);
@@ -386,14 +406,28 @@ describe('integration/users, health, docs, and rate limiter', () => {
     });
     const adminToken = await loginAndGetToken(ctx, 'crud_admin', 'adminPassword1');
 
+    const weakCreate = await request(ctx.app)
+      .post('/api/v1/users')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        name: 'Weak Account',
+        username: 'weak_acc',
+        password: 'password123',
+        confirm_password: 'password123',
+        role: 'user'
+      });
+    expect(weakCreate.status).toBe(400);
+    expect(weakCreate.body.message).toBe('Invalid Input');
+    expect(weakCreate.body.validations).toHaveProperty('password');
+
     const createRes = await request(ctx.app)
       .post('/api/v1/users')
       .set('Authorization', `Bearer ${adminToken}`)
       .send({
         name: 'Created Account',
         username: 'created_acc',
-        password: 'userPassword1',
-        confirm_password: 'userPassword1',
+        password: 'UserPassword1!',
+        confirm_password: 'UserPassword1!',
         role: 'user'
       });
 
@@ -408,8 +442,8 @@ describe('integration/users, health, docs, and rate limiter', () => {
       .send({
         name: 'Duplicate Account',
         username: 'created_acc',
-        password: 'userPassword1',
-        confirm_password: 'userPassword1',
+        password: 'UserPassword1!',
+        confirm_password: 'UserPassword1!',
         role: 'user'
       });
     expect(conflictCreate.status).toBe(409);
@@ -433,10 +467,17 @@ describe('integration/users, health, docs, and rate limiter', () => {
     expect(patchRes.status).toBe(200);
     expect(patchRes.body.data.name).toBe('Patched Account');
 
+    const weakPwRes = await request(ctx.app)
+      .put(`/api/v1/users/${createdId}/password`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ password: 'weakpassword', confirm_password: 'weakpassword' });
+    expect(weakPwRes.status).toBe(400);
+    expect(weakPwRes.body.validations).toHaveProperty('password');
+
     const pwRes = await request(ctx.app)
       .put(`/api/v1/users/${createdId}/password`)
       .set('Authorization', `Bearer ${adminToken}`)
-      .send({ password: 'brandNewPass1', confirm_password: 'brandNewPass1' });
+      .send({ password: 'BrandNewPass1!', confirm_password: 'BrandNewPass1!' });
     expect(pwRes.status).toBe(204);
 
     const wrongDelete = await request(ctx.app)
@@ -462,6 +503,22 @@ describe('integration/users, health, docs, and rate limiter', () => {
     expect(getAfterDelete.status).toBe(404);
     expect(getAfterDelete.body).toEqual({ message: 'User tidak ditemukan' });
 
+    const restoreMissing = await request(ctx.app)
+      .post('/api/v1/users/999999/restore')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(restoreMissing.status).toBe(404);
+
+    const restoreRes = await request(ctx.app)
+      .post(`/api/v1/users/${createdId}/restore`)
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(restoreRes.status).toBe(200);
+    expect(restoreRes.body.data.deleted_at).toBeNull();
+
+    const restoreConflict = await request(ctx.app)
+      .post(`/api/v1/users/${createdId}/restore`)
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(restoreConflict.status).toBe(409);
+
     const logs = await ctx.prisma.audit_logs.findMany({
       where: { entity_id: createdId },
       orderBy: { id: 'asc' }
@@ -471,13 +528,14 @@ describe('integration/users, health, docs, and rate limiter', () => {
       'UPDATE',
       'UPDATE',
       'UPDATE_PASSWORD',
-      'DELETE'
+      'DELETE',
+      'RESTORE'
     ]);
 
     const serializedLogs = JSON.stringify(logs);
     expect(serializedLogs).not.toContain('password_hash');
-    expect(serializedLogs).not.toContain('userPassword1');
-    expect(serializedLogs).not.toContain('brandNewPass1');
+    expect(serializedLogs).not.toContain('UserPassword1!');
+    expect(serializedLogs).not.toContain('BrandNewPass1!');
 
     const passwordLog = logs.find((entry) => entry.action === 'UPDATE_PASSWORD');
     expect(passwordLog?.before).toBeNull();
@@ -603,7 +661,8 @@ describe('integration/users, health, docs, and rate limiter', () => {
         '/api/v1/users/summary',
         '/api/v1/users/export',
         '/api/v1/users/{id}',
-        '/api/v1/users/{id}/password'
+        '/api/v1/users/{id}/password',
+        '/api/v1/users/{id}/restore'
       ])
     );
 

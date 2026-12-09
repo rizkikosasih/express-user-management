@@ -110,4 +110,12 @@ export class UserController {
 
     res.status(204).send();
   };
+
+  restoreUser = async (req: Request, res: Response): Promise<void> => {
+    const actor = this.requireActor(req);
+    const id = this.getTargetId(req);
+    const restored = await this.userService.restoreUser(actor, id);
+
+    res.status(200).json({ data: restored });
+  };
 }

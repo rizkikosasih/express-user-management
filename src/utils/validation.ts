@@ -78,6 +78,19 @@ export const userIdParamSchema = z.object({
     .positive('id harus lebih besar dari 0')
 });
 
+const uppercaseRegex = /[A-Z]/;
+const lowercaseRegex = /[a-z]/;
+const digitRegex = /[0-9]/;
+const symbolRegex = /[^A-Za-z0-9]/;
+
+export const complexPasswordSchema = requiredString('password')
+  .min(8, 'password minimal 8 karakter')
+  .max(100, 'password maksimal 100 karakter')
+  .regex(uppercaseRegex, 'password harus mengandung minimal 1 huruf besar')
+  .regex(lowercaseRegex, 'password harus mengandung minimal 1 huruf kecil')
+  .regex(digitRegex, 'password harus mengandung minimal 1 angka')
+  .regex(symbolRegex, 'password harus mengandung minimal 1 simbol');
+
 const baseFilterSortShape = {
   q: z
     .string({ error: 'q harus berupa teks' })
@@ -86,6 +99,7 @@ const baseFilterSortShape = {
     .optional()
     .transform((value) => (value && value.length > 0 ? value : undefined)),
   role: z.enum(['admin', 'user']).optional(),
+  status: z.enum(['active', 'deleted', 'all']).default('active'),
   createdFrom: createDateSchema('createdFrom', false),
   createdTo: createDateSchema('createdTo', true),
   sortBy: z
@@ -136,9 +150,7 @@ export const createUserSchema = z
       .trim()
       .min(4, 'username minimal 4 karakter')
       .max(100, 'username maksimal 100 karakter'),
-    password: requiredString('password')
-      .min(8, 'password minimal 8 karakter')
-      .max(100, 'password maksimal 100 karakter'),
+    password: complexPasswordSchema,
     confirm_password: requiredString('confirm_password'),
     role: requiredRoleSchema
   })
@@ -196,9 +208,7 @@ export const patchUserSchema = z
 
 export const changePasswordSchema = z
   .object({
-    password: requiredString('password')
-      .min(8, 'password minimal 8 karakter')
-      .max(100, 'password maksimal 100 karakter'),
+    password: complexPasswordSchema,
     confirm_password: requiredString('confirm_password')
   })
   .superRefine((data, ctx) => {

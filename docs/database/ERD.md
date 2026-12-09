@@ -72,7 +72,7 @@ Mencatat jejak audit untuk seluruh operasi mutasi pengguna secara atomik bersama
 | `actor_id` | `INT` | Tidak | - | Foreign key ke `users(id)` sebagai pelaksana operasi |
 | `entity` | `VARCHAR(30)` | Tidak | - | Nama entitas terdampak (`users`) |
 | `entity_id` | `INT` | Tidak | - | Nilai `id` baris entitas yang diubah |
-| `action` | `VARCHAR(30)` | Tidak | - | Jenis aksi: `CREATE`, `UPDATE`, `UPDATE_PASSWORD`, atau `DELETE` |
+| `action` | `VARCHAR(30)` | Tidak | - | Jenis aksi: `CREATE`, `UPDATE`, `UPDATE_PASSWORD`, `DELETE`, atau `RESTORE` |
 | `before` | `JSON` | Ya | `NULL` | Snapshot field publik sebelum mutasi (bernilai `NULL` untuk `CREATE` dan `UPDATE_PASSWORD`) |
 | `after` | `JSON` | Ya | `NULL` | Snapshot field publik sesudah mutasi (`{ "passwordChanged": true }` pada `UPDATE_PASSWORD`) |
 | `created_at` | `DATETIME(3)` | Tidak | `CURRENT_TIMESTAMP(3)` | Waktu pencatatan audit dalam UTC |
@@ -92,7 +92,7 @@ Daftar indeks B-Tree pada `audit_logs`:
 2. Relasi `users(1) -> audit_logs(N)` melalui constraint `audit_logs_actor_id_fkey` (`audit_logs.actor_id -> users.id`, `ON DELETE RESTRICT ON UPDATE CASCADE`) menjaga keabsahan referensi pelaksana pada setiap catatan audit.
 3. Penghapusan pengguna selalu mengisi `users.deleted_at` tanpa menghapus baris fisik (`DELETE FROM users`) agar foreign key pada `audit_logs` tetap utuh dan riwayat aktivitas tidak terputus.
 4. Kolom `username` memakai constraint unik di tingkat tabel sehingga `username` milik akun yang dihapus lunak tidak dapat dipakai ulang oleh akun baru. Penjelasan teknis kebijakan ini tercantum di [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
-5. Setiap mutasi (`CREATE`, `UPDATE`, `UPDATE_PASSWORD`, `DELETE`) dan penyisipan baris `audit_logs` dieksekusi dalam satu transaksi Prisma (`$transaction`). Apabila pencatatan audit gagal, perubahan pada tabel `users` dibatalkan otomatis.
+5. Setiap mutasi (`CREATE`, `UPDATE`, `UPDATE_PASSWORD`, `DELETE`, `RESTORE`) dan penyisipan baris `audit_logs` dieksekusi dalam satu transaksi Prisma (`$transaction`). Apabila pencatatan audit gagal, perubahan pada tabel `users` dibatalkan otomatis.
 6. Snapshot JSON `before` dan `after` selalu membersihkan `password_hash` maupun `password` sehingga tidak ada kredensial mentah ataupun hash yang tersimpan pada `audit_logs`.
 
 ## Stored Procedure `sp_count_active_users_by_role`

@@ -14,7 +14,8 @@ const ALL_PERMISSIONS: Permission[] = [
   'users:edit:role',
   'users:password:any',
   'users:password:own',
-  'users:delete:any'
+  'users:delete:any',
+  'users:restore:any'
 ];
 
 const USER_ALLOWED_PERMISSIONS = new Set<Permission>([

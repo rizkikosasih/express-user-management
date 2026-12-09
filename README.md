@@ -36,12 +36,12 @@ Pembagian tanggung jawab antar lapisan pada `src/`:
 - `src/config/`: validasi variabel lingkungan fail-fast memakai Zod v4 (`env.ts`), matriks izin FGAC (`permissions.ts`), dan dokumen OpenAPI 3.0.3 (`swagger.ts`).
 - `src/middlewares/`: korelasi `X-Request-Id` dengan logger Winston JSON, pembatasan laju per IP, verifikasi JWT akses, validasi skema Zod v4 (`params`, `query`, `body`), guard FGAC (`authorize`), dan pemetaan galat terpusat (`errorMiddleware`).
 - `src/routes/` dan `src/controllers/`: pendaftaran rute `/api/v1/*`, pembungkus async (`asyncHandler`), pembacaan cookie/body, serta pembentukan kode status dan header HTTP (`Location`, `Set-Cookie`, `Content-Disposition`).
-- `src/services/`: orkestrasi autentikasi (rotasi refresh token dan reuse detection), caching daftar/detail pengguna di Redis TTL 60 detik dengan invalidasi O(1), transaksi atomik bersama `AuditService`, serta aliran ekspor CSV per potongan 500 baris.
+- `src/services/`: orkestrasi autentikasi (rotasi refresh token dan reuse detection), caching daftar/detail pengguna di Redis TTL 60 detik dengan invalidasi O(1), kebijakan kompleksitas kata sandi pada pembuatan user dan penggantian kata sandi, filter status aktif/terhapus/semua, pemulihan akun terhapus lunak (`RESTORE`), transaksi atomik bersama `AuditService`, serta aliran ekspor CSV per potongan 500 baris.
 - `src/repositories/`: akses kueri Prisma untuk `users` dan `audit_logs`, eksekusi stored procedure `sp_count_active_users_by_role()`, serta operasi transaksi Redis `MULTI/EXEC` untuk sesi refresh token.
 
 Kebijakan Fine-Grained Access Control (FGAC) diterapkan pada lapisan aplikasi untuk dua peran (`admin` dan `user`) tanpa menambah tabel baru:
 
-- Peran `admin` memiliki seluruh izin manajemen pengguna (`users:list`, `users:summary`, `users:export`, `users:read:any`, `users:create`, `users:edit:any`, `users:edit:role`, `users:password:any`, `users:delete:any`), dengan larangan menghapus akun miliknya sendiri (`403 Forbidden`) dan kewajiban verifikasi `confirm_password` saat penghapusan lunak.
+- Peran `admin` memiliki seluruh 13 izin manajemen pengguna (`users:list`, `users:summary`, `users:export`, `users:read:any`, `users:read:own`, `users:create`, `users:edit:any`, `users:edit:own`, `users:edit:role`, `users:password:any`, `users:password:own`, `users:delete:any`, `users:restore:any`), dengan larangan menghapus akun miliknya sendiri (`403 Forbidden`), kewajiban verifikasi `confirm_password` saat penghapusan lunak, serta kemampuan memulihkan akun terhapus lunak lewat `POST /api/v1/users/:id/restore`.
 - Peran `user` dibatasi pada kepemilikan akun sendiri (`users:read:own`, `users:edit:own`, `users:password:own`) dengan guard field-level `users:edit:role` yang menolak percobaan perubahan `role` pada `PUT` maupun `PATCH` (`403 Forbidden`).
 
 ## Prasyarat
@@ -199,7 +199,7 @@ Skrip tambahan yang tersedia pada `package.json`:
 - `npm run test:integration` untuk menjalankan integration test terhadap `appdb_test` dan Redis DB index `1`.
 - `npm test` untuk menjalankan seluruh suite Vitest tanpa laporan cakupan.
 
-Konfigurasi Vitest v4 (`4.1.12`) pada [vitest.config.ts](./vitest.config.ts) bersama `@vitest/coverage-v8` (`4.1.12`) menetapkan ambang cakupan minimal `80%` untuk masing-masing metrik `Lines`, `Functions`, `Branches`, dan `Statements`. Versi Vitest dipertahankan pada cabang `4.x` demi kompatibilitas runtime Node.js 20 LTS (penjelasan pada [docs/KNOWN_ISSUES.md](./docs/KNOWN_ISSUES.md)). Sebelum menjalankan integration test, pastikan basis data uji `appdb_test` telah memiliki skema migrasi dan stored procedure sesuai `TEST_DATABASE_URL`, serta Redis dapat dijangkau pada `TEST_REDIS_URL`.
+Konfigurasi Vitest v4 (`4.1.12`) pada [vitest.config.ts](./vitest.config.ts) bersama `@vitest/coverage-v8` (`4.1.12`) menetapkan ambang cakupan minimal `80%` untuk masing-masing metrik `Lines`, `Functions`, `Branches`, dan `Statements` (cakupan aktual terverifikasi: `12` berkas uji, `86` pengujian lulus; `Statements` `98.58%`, `Branches` `90.38%`, `Functions` `97.04%`, `Lines` `98.58%`). Versi Vitest dipertahankan pada cabang `4.x` demi kompatibilitas runtime Node.js 20 LTS (penjelasan pada [docs/KNOWN_ISSUES.md](./docs/KNOWN_ISSUES.md)). Sebelum menjalankan integration test, pastikan basis data uji `appdb_test` telah memiliki skema migrasi dan stored procedure sesuai `TEST_DATABASE_URL`, serta Redis dapat dijangkau pada `TEST_REDIS_URL`.
 
 ## Dokumentasi Terkait
 
@@ -207,5 +207,5 @@ Konfigurasi Vitest v4 (`4.1.12`) pada [vitest.config.ts](./vitest.config.ts) ber
 - [docs/database/ERD.md](./docs/database/ERD.md): diagram relasi entitas, spesifikasi kolom, indeks B-Tree, dan stored procedure.
 - [docs/api/STANDARDIZATION.md](./docs/api/STANDARDIZATION.md): standar RESTful API, amplop respons/galat, header, FGAC, paginasi, dan cache Redis.
 - [docs/api/contracts/auth.md](./docs/api/contracts/auth.md): kontrak endpoint `/api/v1/auth/*` beserta diagram rotasi refresh token dan reuse detection.
-- [docs/api/contracts/users.md](./docs/api/contracts/users.md): kontrak 9 endpoint `/api/v1/users/*`, `/api/v1/health`, dan `/api/docs*`.
+- [docs/api/contracts/users.md](./docs/api/contracts/users.md): kontrak endpoint `/api/v1/users/*` (termasuk filter `status` dan `/restore`), `/api/v1/health`, dan `/api/docs*`.
 - [docs/KNOWN_ISSUES.md](./docs/KNOWN_ISSUES.md): katalog kendala teknis MySQL, Prisma, Redis, Vitest, interoperabilitas ESM/CommonJS, dan mitigasinya.

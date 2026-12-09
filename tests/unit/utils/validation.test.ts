@@ -71,6 +71,7 @@ describe('utils/validation', () => {
         limit: 10,
         q: undefined,
         role: undefined,
+        status: 'active',
         createdFrom: undefined,
         createdTo: undefined,
         sortBy: 'created_at',
@@ -82,6 +83,7 @@ describe('utils/validation', () => {
         limit: '100',
         q: '  alice  ',
         role: 'admin',
+        status: 'deleted',
         createdFrom: '2026-01-01',
         createdTo: '2026-01-31',
         sortBy: 'username',
@@ -92,6 +94,7 @@ describe('utils/validation', () => {
       expect(dateRange.limit).toBe(100);
       expect(dateRange.q).toBe('alice');
       expect(dateRange.role).toBe('admin');
+      expect(dateRange.status).toBe('deleted');
       expect(dateRange.createdFrom?.toISOString()).toBe('2026-01-01T00:00:00.000Z');
       expect(dateRange.createdTo?.toISOString()).toBe('2026-01-31T23:59:59.999Z');
 
@@ -112,6 +115,8 @@ describe('utils/validation', () => {
       expect(listUsersQuerySchema.safeParse({ q: 'x'.repeat(101) }).success).toBe(false);
       expect(listUsersQuerySchema.safeParse({ sortBy: 'password_hash' }).success).toBe(false);
       expect(listUsersQuerySchema.safeParse({ sortDir: 'invalid' }).success).toBe(false);
+      expect(listUsersQuerySchema.safeParse({ status: 'archived' }).success).toBe(false);
+      expect(listUsersQuerySchema.safeParse({ status: 'all' }).success).toBe(true);
       expect(listUsersQuerySchema.safeParse({ createdFrom: 'not-a-date' }).success).toBe(false);
       expect(listUsersQuerySchema.safeParse({ createdTo: '2026-99-99' }).success).toBe(false);
 
@@ -139,9 +144,9 @@ describe('utils/validation', () => {
   });
 
   describe('user mutation schemas', () => {
-    it('validates createUserSchema including confirm_password match', () => {
-      const validSecret = 'a'.repeat(10);
-      const mismatchSecret = 'b'.repeat(10);
+    it('validates createUserSchema including password complexity and confirm_password match', () => {
+      const validSecret = 'StrongPass123!';
+      const mismatchSecret = 'OtherStrong123!';
 
       const valid = createUserSchema.parse({
         name: 'Alice Doe',
@@ -151,6 +156,62 @@ describe('utils/validation', () => {
         role: 'user'
       });
       expect(valid.username).toBe('alice_doe');
+
+      const noUpper = createUserSchema.safeParse({
+        name: 'Alice Doe',
+        username: 'alice_doe',
+        password: 'weakpass1!',
+        confirm_password: 'weakpass1!',
+        role: 'user'
+      });
+      expect(noUpper.success).toBe(false);
+      if (!noUpper.success) {
+        expect(formatZodErrors(noUpper.error).password).toBe(
+          'password harus mengandung minimal 1 huruf besar'
+        );
+      }
+
+      const noLower = createUserSchema.safeParse({
+        name: 'Alice Doe',
+        username: 'alice_doe',
+        password: 'WEAKPASS1!',
+        confirm_password: 'WEAKPASS1!',
+        role: 'user'
+      });
+      expect(noLower.success).toBe(false);
+      if (!noLower.success) {
+        expect(formatZodErrors(noLower.error).password).toBe(
+          'password harus mengandung minimal 1 huruf kecil'
+        );
+      }
+
+      const noDigit = createUserSchema.safeParse({
+        name: 'Alice Doe',
+        username: 'alice_doe',
+        password: 'WeakPassword!',
+        confirm_password: 'WeakPassword!',
+        role: 'user'
+      });
+      expect(noDigit.success).toBe(false);
+      if (!noDigit.success) {
+        expect(formatZodErrors(noDigit.error).password).toBe(
+          'password harus mengandung minimal 1 angka'
+        );
+      }
+
+      const noSymbol = createUserSchema.safeParse({
+        name: 'Alice Doe',
+        username: 'alice_doe',
+        password: 'WeakPassword1',
+        confirm_password: 'WeakPassword1',
+        role: 'user'
+      });
+      expect(noSymbol.success).toBe(false);
+      if (!noSymbol.success) {
+        expect(formatZodErrors(noSymbol.error).password).toBe(
+          'password harus mengandung minimal 1 simbol'
+        );
+      }
 
       const mismatch = createUserSchema.safeParse({
         name: 'Alice Doe',
@@ -187,17 +248,24 @@ describe('utils/validation', () => {
       }
     });
 
-    it('validates changePasswordSchema and deleteUserSchema', () => {
+    it('validates changePasswordSchema complexity and keeps deleteUserSchema compatible', () => {
+      expect(
+        changePasswordSchema.safeParse({
+          password: 'NewPassword1!',
+          confirm_password: 'NewPassword1!'
+        }).success
+      ).toBe(true);
+
       expect(
         changePasswordSchema.safeParse({
           password: 'newpassword1',
           confirm_password: 'newpassword1'
         }).success
-      ).toBe(true);
+      ).toBe(false);
 
       const mismatch = changePasswordSchema.safeParse({
-        password: 'newpassword1',
-        confirm_password: 'newpassword2'
+        password: 'NewPassword1!',
+        confirm_password: 'NewPassword2!'
       });
       expect(mismatch.success).toBe(false);
       if (!mismatch.success) {

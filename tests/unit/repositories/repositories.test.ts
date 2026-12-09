@@ -169,6 +169,7 @@ describe('repositories unit tests', () => {
           limit: 10,
           q: 'alice',
           role: Role.admin,
+          status: 'active',
           createdFrom: new Date('2026-01-01T00:00:00.000Z'),
           createdTo: new Date('2026-12-31T23:59:59.999Z'),
           sortBy,
@@ -176,8 +177,32 @@ describe('repositories unit tests', () => {
         });
       }
 
-      expect(findMany).toHaveBeenCalledTimes(sortFields.length);
+      await repo.findPaginated({
+        page: 1,
+        limit: 10,
+        status: 'deleted',
+        sortBy: 'id',
+        sortDir: 'asc'
+      });
+      await repo.findPaginated({
+        page: 1,
+        limit: 10,
+        status: 'all',
+        sortBy: 'id',
+        sortDir: 'asc'
+      });
+
+      expect(findMany).toHaveBeenCalledTimes(sortFields.length + 2);
+      expect(findMany).toHaveBeenNthCalledWith(
+        sortFields.length + 1,
+        expect.objectContaining({ where: { deleted_at: { not: null } } })
+      );
+      expect(findMany).toHaveBeenNthCalledWith(
+        sortFields.length + 2,
+        expect.objectContaining({ where: {} })
+      );
       expect(await repo.findPasswordHashById(99)).toBeNull();
+      expect(await repo.findByIdIncludingDeleted(99)).toBeNull();
       expect(await repo.existsByUsername('alice', 5)).toBe(false);
     });
   });
