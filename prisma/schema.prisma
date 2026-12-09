@@ -9,9 +9,9 @@ datasource db {
 
 model users {
   id            Int       @id @default(autoincrement())
-  username      String    @unique
-  name          String
-  password_hash String
+  username      String    @unique @db.VarChar(100)
+  name          String    @db.VarChar(100)
+  password_hash String    @db.VarChar(120)
   role          Role
   created_by    Int?
   updated_by    Int?
@@ -20,19 +20,27 @@ model users {
   deleted_at    DateTime?
 
   audit_logs audit_logs[] @relation("user_audit")
+
+  @@index([deleted_at, role, created_at], map: "idx_users_deleted_role_created")
+  @@index([deleted_at, created_at], map: "idx_users_deleted_created")
+  @@index([deleted_at, name], map: "idx_users_deleted_name")
 }
 
 model audit_logs {
   id         Int      @id @default(autoincrement())
   actor_id   Int
-  entity     String
+  entity     String   @db.VarChar(30)
   entity_id  Int
-  action     String
+  action     String   @db.VarChar(30)
   before     Json?
   after      Json?
   created_at DateTime @default(now())
 
   actor users @relation("user_audit", fields: [actor_id], references: [id])
+
+  @@index([actor_id], map: "idx_audit_logs_actor_id")
+  @@index([entity, entity_id], map: "idx_audit_logs_entity")
+  @@index([created_at], map: "idx_audit_logs_created_at")
 }
 
 enum Role {
