@@ -1,4 +1,4 @@
-import { Role } from '@prisma/client';
+import { Role } from '../generated/prisma/client';
 import { PublicUser } from './user.type';
 
 export interface AccessTokenPayload {

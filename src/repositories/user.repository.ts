@@ -1,4 +1,5 @@
-import { Prisma, PrismaClient, Role } from '@prisma/client';
+import { Prisma, PrismaClient, Role } from '../generated/prisma/client';
+import { ProcedureCaller } from '../prisma/client';
 import {
   AuthUserRecord,
   PublicUser,
@@ -68,7 +69,10 @@ function parseRoleValue(raw: unknown): Role | null {
 }
 
 export class UserRepository {
-  constructor(private readonly prisma: PrismaClient) {}
+  constructor(
+    private readonly prisma: PrismaClient,
+    private readonly callProcedure: ProcedureCaller
+  ) {}
 
   async findAuthByUsername(username: string): Promise<AuthUserRecord | null> {
     return this.prisma.users.findFirst({
@@ -238,25 +242,16 @@ export class UserRepository {
   }
 
   async countActiveUsersByRole(): Promise<RoleSummaryItem[]> {
-    const rawResult = await this.prisma.$queryRaw<Array<Record<string, unknown>>>`
-      CALL sp_count_active_users_by_role()
-    `;
-
-    const firstElement = rawResult[0];
-    const rows: Array<Record<string, unknown>> = Array.isArray(firstElement)
-      ? (firstElement as Array<Record<string, unknown>>)
-      : rawResult;
-
+    const rows = await this.callProcedure('sp_count_active_users_by_role');
     const totals = new Map<Role, number>([
       [Role.admin, 0],
       [Role.user, 0]
     ]);
 
     for (const row of rows) {
-      const role = parseRoleValue(row.role ?? row.f0);
+      const role = parseRoleValue(row.role);
       if (role) {
-        const rawTotal = row.total ?? row.f1 ?? 0;
-        totals.set(role, Number(rawTotal));
+        totals.set(role, Number(row.total ?? 0));
       }
     }
 

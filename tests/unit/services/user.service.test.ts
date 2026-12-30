@@ -1,4 +1,4 @@
-import { Prisma, PrismaClient, Role } from '@prisma/client';
+import { Prisma, PrismaClient, Role } from '../../../src/generated/prisma/client';
 import { describe, expect, it, vi } from 'vitest';
 import { AuditRepository } from '../../../src/repositories/audit.repository';
 import { UserRepository } from '../../../src/repositories/user.repository';

@@ -1,4 +1,4 @@
-import { Role } from '@prisma/client';
+import { Role } from '../../../src/generated/prisma/client';
 import { describe, expect, it } from 'vitest';
 import { PublicUser } from '../../../src/types/user.type';
 import { createUsersCsvStream, mapUserToCsvRow, sanitizeCsvCell } from '../../../src/utils/csv';

@@ -1,4 +1,4 @@
-import { Role } from '@prisma/client';
+import { Role } from '../../../src/generated/prisma/client';
 import jwt from 'jsonwebtoken';
 import { afterEach, describe, expect, it } from 'vitest';
 import { resetEnvCache } from '../../../src/config/env';

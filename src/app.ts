@@ -1,4 +1,4 @@
-import { PrismaClient } from '@prisma/client';
+import { PrismaClient } from './generated/prisma/client';
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import express, { Express, NextFunction, Request, Response } from 'express';
@@ -12,7 +12,7 @@ import { createAuthMiddleware } from './middlewares/auth.middleware';
 import { errorMiddleware } from './middlewares/error.middleware';
 import { createRateLimiter } from './middlewares/rate-limit.middleware';
 import { requestIdMiddleware } from './middlewares/request-id.middleware';
-import defaultPrisma, { pingPrisma } from './prisma/client';
+import { Database, getDatabase, pingPrisma } from './prisma/client';
 import { AuditRepository } from './repositories/audit.repository';
 import { AuthRepository } from './repositories/auth.repository';
 import { UserRepository } from './repositories/user.repository';
@@ -25,7 +25,7 @@ import { asyncHandler } from './utils/async-handler';
 import { AppRedisClient, getRedisClient, pingRedis } from './utils/redis';
 
 export interface AppDependencies {
-  prisma?: PrismaClient;
+  database?: Database;
   redis?: AppRedisClient;
   env?: EnvConfig;
   rateLimitMax?: number;
@@ -79,11 +79,11 @@ function registerHealthAndDocs(app: Express, prisma: PrismaClient, redis: AppRed
 
 function registerApiRoutes(
   app: Express,
-  prisma: PrismaClient,
+  { prisma, callProcedure }: Database,
   redis: AppRedisClient,
   env: EnvConfig
 ): void {
-  const userRepository = new UserRepository(prisma);
+  const userRepository = new UserRepository(prisma, callProcedure);
   const authRepository = new AuthRepository(redis);
   const auditRepository = new AuditRepository(prisma);
 
@@ -107,7 +107,7 @@ function registerApiRoutes(
 
 export function createApp(deps?: AppDependencies): Express {
   const env = deps?.env ?? getEnv();
-  const prisma = deps?.prisma ?? defaultPrisma;
+  const database = deps?.database ?? getDatabase();
   const redis = deps?.redis ?? getRedisClient();
 
   const app = express();
@@ -124,8 +124,8 @@ export function createApp(deps?: AppDependencies): Express {
     })
   );
 
-  registerHealthAndDocs(app, prisma, redis);
-  registerApiRoutes(app, prisma, redis, env);
+  registerHealthAndDocs(app, database.prisma, redis);
+  registerApiRoutes(app, database, redis, env);
 
   app.use((_req: Request, res: Response): void => {
     res.status(404).json({ message: 'Resource tidak ditemukan' });

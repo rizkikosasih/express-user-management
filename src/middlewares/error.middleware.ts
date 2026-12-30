@@ -1,4 +1,4 @@
-import { Prisma } from '@prisma/client';
+import { Prisma } from '../generated/prisma/client';
 import { NextFunction, Request, Response } from 'express';
 import { AppError, BadRequestError, ValidationError } from '../utils/errors';
 import { createRequestLogger } from '../utils/logger';

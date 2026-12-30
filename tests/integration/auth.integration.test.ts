@@ -1,4 +1,4 @@
-import { Role } from '@prisma/client';
+import { Role } from '../../src/generated/prisma/client';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { REFRESH_TOKEN_TTL_SECONDS, verifyRefreshToken } from '../../src/utils/jwt';

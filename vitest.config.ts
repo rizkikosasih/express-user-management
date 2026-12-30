@@ -10,7 +10,7 @@ export default defineConfig({
       provider: 'v8',
       reporter: ['text', 'lcov', 'json-summary'],
       include: ['src/**/*.ts'],
-      exclude: ['src/server.ts', 'src/types/**', 'src/prisma/client.ts'],
+      exclude: ['src/server.ts', 'src/types/**', 'src/generated/**'],
       thresholds: {
         lines: 80,
         functions: 80,

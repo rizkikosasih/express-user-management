@@ -6,3 +6,4 @@ coverage
 .env.*
 *.log
 tests
+src/generated/

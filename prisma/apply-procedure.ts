@@ -1,7 +1,7 @@
 import 'dotenv/config';
 import { spawn } from 'node:child_process';
 import * as path from 'node:path';
-import { PrismaClient } from '@prisma/client';
+import { PrismaClient } from '../src/generated/prisma/client';
 
 const PROCEDURE_SQL = `
 DROP PROCEDURE IF EXISTS sp_count_active_users_by_role;
@@ -66,9 +66,9 @@ function executePrismaSql(sql: string, databaseUrl: string): Promise<void> {
   return new Promise((resolve, reject) => {
     const binName = process.platform === 'win32' ? 'prisma.cmd' : 'prisma';
     const prismaBin = path.resolve(__dirname, '..', 'node_modules', '.bin', binName);
-    const schemaPath = path.resolve(__dirname, 'schema.prisma');
 
-    const child = spawn(prismaBin, ['db', 'execute', '--stdin', '--schema', schemaPath], {
+    const child = spawn(prismaBin, ['db', 'execute', '--stdin'], {
+      cwd: path.resolve(__dirname, '..'),
       env: { ...process.env, DATABASE_URL: databaseUrl },
       stdio: ['pipe', 'pipe', 'pipe']
     });

@@ -1,4 +1,4 @@
-import { Prisma, PrismaClient, Role } from '@prisma/client';
+import { Prisma, PrismaClient, Role } from '../../../src/generated/prisma/client';
 import { describe, expect, it, vi } from 'vitest';
 import { AuditRepository } from '../../../src/repositories/audit.repository';
 import { AuthRepository } from '../../../src/repositories/auth.repository';
@@ -121,28 +121,22 @@ describe('repositories unit tests', () => {
   });
 
   describe('UserRepository', () => {
-    it('normalizes stored procedure positional f0/f1, nested arrays, BigInt, and missing roles', async () => {
-      const queryRaw = vi.fn();
-      const prisma = { $queryRaw: queryRaw } as unknown as PrismaClient;
-      const repo = new UserRepository(prisma);
+    it('normalizes stored procedure BigInt totals, unknown roles, and missing roles', async () => {
+      const callProcedure = vi.fn();
+      const repo = new UserRepository({} as PrismaClient, callProcedure);
 
-      queryRaw.mockResolvedValueOnce([
-        { f0: 'admin', f1: BigInt(2) },
-        { f0: 'user', f1: BigInt(5001) },
-        { f0: 'unknown', f1: BigInt(9) }
+      callProcedure.mockResolvedValueOnce([
+        { role: 'admin', total: BigInt(2) },
+        { role: 'user', total: BigInt(5001) },
+        { role: 'unknown', total: BigInt(9) }
       ]);
       expect(await repo.countActiveUsersByRole()).toEqual([
         { role: Role.admin, total: 2 },
         { role: Role.user, total: 5001 }
       ]);
+      expect(callProcedure).toHaveBeenCalledWith('sp_count_active_users_by_role');
 
-      queryRaw.mockResolvedValueOnce([[{ role: 'admin', total: 3 }]]);
-      expect(await repo.countActiveUsersByRole()).toEqual([
-        { role: Role.admin, total: 3 },
-        { role: Role.user, total: 0 }
-      ]);
-
-      queryRaw.mockResolvedValueOnce([{ f0: 'user' }]);
+      callProcedure.mockResolvedValueOnce([]);
       expect(await repo.countActiveUsersByRole()).toEqual([
         { role: Role.admin, total: 0 },
         { role: Role.user, total: 0 }
@@ -160,7 +154,7 @@ describe('repositories unit tests', () => {
           findFirst
         }
       } as unknown as PrismaClient;
-      const repo = new UserRepository(prisma);
+      const repo = new UserRepository(prisma, vi.fn());
 
       const sortFields = ['id', 'username', 'name', 'role', 'created_at', 'updated_at'] as const;
       for (const sortBy of sortFields) {
