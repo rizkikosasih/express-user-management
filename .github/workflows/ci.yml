@@ -1,0 +1,127 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verifikasi:
+    name: verifikasi
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NAMA_CI: ci-${{ github.run_id }}-${{ github.run_attempt }}
+      MYSQL_PORT: '24480'
+      REDIS_PORT: '24481'
+      PORT: '24482'
+    steps:
+      - name: Ambil kode sumber
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Siapkan Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - name: Pasang dependensi
+        run: npm ci
+      - name: Siapkan MySQL dan Redis untuk tes
+        shell: bash
+        run: |
+          export MYSQL_ROOT_PASSWORD="$(openssl rand -hex 32)"
+          export MYSQL_PASSWORD="$(openssl rand -hex 32)"
+          REDIS_PASSWORD="$(openssl rand -hex 32)"
+          JWT_SECRET="$(openssl rand -hex 32)"
+          JWT_REFRESH_SECRET="$(openssl rand -hex 32)"
+          for rahasia in "$MYSQL_ROOT_PASSWORD" "$MYSQL_PASSWORD" "$REDIS_PASSWORD" "$JWT_SECRET" "$JWT_REFRESH_SECRET"; do
+            printf '::add-mask::%s\n' "$rahasia"
+          done
+
+          DATABASE_URL="mysql://ci:${MYSQL_PASSWORD}@127.0.0.1:${MYSQL_PORT}/user_management_test"
+          REDIS_URL="redis://:${REDIS_PASSWORD}@127.0.0.1:${REDIS_PORT}/1"
+          {
+            printf 'MYSQL_PASSWORD=%s\nREDIS_PASSWORD=%s\n' "$MYSQL_PASSWORD" "$REDIS_PASSWORD"
+            printf 'DATABASE_URL=%s\nTEST_DATABASE_URL=%s\n' "$DATABASE_URL" "$DATABASE_URL"
+            printf 'REDIS_URL=%s\nTEST_REDIS_URL=%s\n' "$REDIS_URL" "$REDIS_URL"
+            printf 'JWT_SECRET=%s\nJWT_REFRESH_SECRET=%s\n' "$JWT_SECRET" "$JWT_REFRESH_SECRET"
+            printf 'CORS_ORIGIN=http://127.0.0.1:%s\n' "$PORT"
+          } >> "$GITHUB_ENV"
+
+          docker network create "$NAMA_CI"
+          docker run --detach --name "$NAMA_CI-mysql" --network "$NAMA_CI" \
+            --publish "127.0.0.1:$MYSQL_PORT:3306" \
+            --env MYSQL_ROOT_PASSWORD --env MYSQL_PASSWORD --env MYSQL_USER=ci \
+            --env MYSQL_DATABASE=user_management_test \
+            mysql:8.0 --log-bin-trust-function-creators=ON
+          docker run --detach --name "$NAMA_CI-redis" --network "$NAMA_CI" \
+            --publish "127.0.0.1:$REDIS_PORT:6379" \
+            redis:8.10-alpine redis-server --requirepass "$REDIS_PASSWORD"
+
+          SIAP=false
+          for ((percobaan = 0; percobaan < 60; percobaan++)); do
+            if timeout 2s docker exec --env "MYSQL_PWD=$MYSQL_PASSWORD" "$NAMA_CI-mysql" \
+              mysql --host=127.0.0.1 --user=ci --database=user_management_test --execute='SELECT 1' >/dev/null 2>&1 &&
+              [[ "$(timeout 2s docker exec --env "REDISCLI_AUTH=$REDIS_PASSWORD" "$NAMA_CI-redis" redis-cli -n 1 ping)" == PONG ]]; then
+              SIAP=true
+              break
+            fi
+            sleep 1
+          done
+          if [[ "$SIAP" != true ]]; then
+            docker logs --tail 80 "$NAMA_CI-mysql"
+            docker logs --tail 80 "$NAMA_CI-redis"
+            exit 1
+          fi
+      - name: Hasilkan klien Prisma
+        run: npx prisma generate
+      - name: Terapkan migrasi ke basis data tes
+        run: npx prisma migrate deploy
+      - name: Periksa lint
+        run: npm run lint
+      - name: Periksa format
+        run: npm run format
+      - name: Periksa tipe
+        run: npm run typecheck
+      - name: Jalankan tes dan ukur cakupan
+        run: npm run test:coverage
+      - name: Kompilasi aplikasi
+        run: npm run build
+      - name: Audit dependensi produksi
+        run: npm audit --omit=dev --audit-level=high
+      - name: Bangun image
+        run: docker build --tag express-user-management:ci .
+      - name: Periksa HTTP 200 pada image produksi
+        shell: bash
+        run: |
+          docker run --detach --name "$NAMA_CI-app" --network "$NAMA_CI" \
+            --publish "127.0.0.1:$PORT:$PORT" --env PORT --env NODE_ENV=production \
+            --env "DATABASE_URL=mysql://ci:${MYSQL_PASSWORD}@$NAMA_CI-mysql:3306/user_management_test" \
+            --env "REDIS_URL=redis://:${REDIS_PASSWORD}@$NAMA_CI-redis:6379/1" \
+            --env JWT_SECRET --env JWT_REFRESH_SECRET --env CORS_ORIGIN \
+            express-user-management:ci
+          if timeout 60s bash -c 'until [[ "$(curl --silent --max-time 2 --output /dev/null --write-out "%{http_code}" "http://127.0.0.1:$PORT/api/v1/health")" == 200 ]]; do sleep 1; done'; then
+            echo 'GET /api/v1/health: HTTP 200'
+          else
+            docker logs --tail 100 "$NAMA_CI-app"
+            exit 1
+          fi
+      - name: Bersihkan container tes
+        if: always()
+        run: |
+          for layanan in app redis mysql; do
+            if docker container inspect "$NAMA_CI-$layanan" >/dev/null 2>&1; then
+              docker rm --force --volumes "$NAMA_CI-$layanan"
+            fi
+          done
+          if docker network inspect "$NAMA_CI" >/dev/null 2>&1; then
+            docker network rm "$NAMA_CI"
+          fi
