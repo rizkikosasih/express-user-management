@@ -1,0 +1,25 @@
+name: Audit dependency
+
+on:
+  schedule:
+    - cron: '17 1 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Ambil kode sumber
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Siapkan Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Audit dependensi
+        run: npm audit --package-lock-only
