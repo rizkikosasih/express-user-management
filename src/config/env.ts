@@ -51,6 +51,7 @@ const envSchema = z
       ),
     RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(600000),
     RATE_LIMIT_MAX: z.coerce.number().int().positive().default(100),
+    TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(10).default(0),
     BCRYPT_ROUNDS: z.coerce.number().int().min(4).max(15).default(10)
   })
   .superRefine((data, ctx) => {

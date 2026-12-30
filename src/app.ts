@@ -112,6 +112,7 @@ export function createApp(deps?: AppDependencies): Express {
 
   const app = express();
   app.disable('x-powered-by');
+  app.set('trust proxy', env.TRUST_PROXY_HOPS);
   app.use(requestIdMiddleware);
   app.use(createHelmetMiddleware());
   app.use(cors({ origin: env.CORS_ORIGIN, credentials: true }));
