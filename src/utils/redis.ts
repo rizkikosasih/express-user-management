@@ -40,7 +40,7 @@ export async function disconnectRedis(
   client: AppRedisClient | null = defaultClient
 ): Promise<void> {
   if (client && client.isOpen) {
-    await client.quit();
+    await client.close();
   }
   if (client === defaultClient) {
     defaultClient = null;
