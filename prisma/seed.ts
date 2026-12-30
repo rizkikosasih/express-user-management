@@ -1,5 +1,6 @@
 import 'dotenv/config';
-import { PrismaClient, Role } from '@prisma/client';
+import { Role } from '../src/generated/prisma/client';
+import { createDatabase } from '../src/prisma/client';
 import * as bcrypt from 'bcrypt';
 import { faker } from '@faker-js/faker';
 
@@ -23,7 +24,11 @@ function buildValidName(rawName: string, index: number): string {
 }
 
 async function main(): Promise<void> {
-  const prisma = new PrismaClient();
+  const databaseUrl = process.env.DATABASE_URL;
+  if (!databaseUrl) {
+    throw new Error('Environment variable DATABASE_URL wajib diisi');
+  }
+  const { prisma } = createDatabase(databaseUrl);
 
   try {
     const adminUsername = readRequiredSeedEnv('SEED_ADMIN_USERNAME', 4);

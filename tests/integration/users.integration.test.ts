@@ -1,4 +1,4 @@
-import { Role } from '@prisma/client';
+import { Role } from '../../src/generated/prisma/client';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../../src/app';
@@ -639,7 +639,7 @@ describe('integration/users, health, docs, and rate limiter', () => {
     expect(healthOk.body.services).toEqual({ database: 'up', redis: 'up' });
 
     const closedRedis = { isOpen: false } as unknown as AppRedisClient;
-    const degradedApp = createApp({ prisma: ctx.prisma, redis: closedRedis, env: ctx.env });
+    const degradedApp = createApp({ database: ctx.database, redis: closedRedis, env: ctx.env });
     const healthDegraded = await request(degradedApp).get('/api/v1/health');
     expect(healthDegraded.status).toBe(503);
     expect(healthDegraded.body.status).toBe('degraded');
@@ -671,7 +671,7 @@ describe('integration/users, health, docs, and rate limiter', () => {
     expect(swaggerUiRes.text).toContain('Swagger UI');
 
     const limitedApp = createApp({
-      prisma: ctx.prisma,
+      database: ctx.database,
       redis: ctx.redis,
       env: ctx.env,
       rateLimitMax: 3,

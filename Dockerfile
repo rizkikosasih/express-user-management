@@ -5,6 +5,7 @@ WORKDIR /usr/src/app
 COPY package*.json ./
 RUN npm ci
 COPY prisma ./prisma
+COPY prisma.config.ts ./
 RUN npx prisma generate
 COPY tsconfig.json ./
 COPY src ./src
@@ -12,13 +13,9 @@ RUN npm run build
 
 FROM node:24-alpine3.24
 
-RUN apk add --no-cache openssl
 WORKDIR /usr/src/app
 COPY package*.json ./
 RUN npm ci --omit=dev && npm cache clean --force
-COPY --from=builder /usr/src/app/node_modules/.prisma ./node_modules/.prisma
-COPY --from=builder /usr/src/app/node_modules/@prisma/client ./node_modules/@prisma/client
-COPY --from=builder /usr/src/app/prisma/schema.prisma ./prisma/schema.prisma
 COPY --from=builder /usr/src/app/dist ./dist
 
 USER node

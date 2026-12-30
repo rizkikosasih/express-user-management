@@ -1,8 +1,9 @@
 import 'dotenv/config';
-import { PrismaClient, Role } from '@prisma/client';
+import { PrismaClient, Role } from '../../src/generated/prisma/client';
 import { Express } from 'express';
 import { applyStoredProcedure } from '../../prisma/apply-procedure';
 import { createApp } from '../../src/app';
+import { createDatabase, Database } from '../../src/prisma/client';
 import { EnvConfig, loadEnv, resetEnvCache } from '../../src/config/env';
 import { hashPassword } from '../../src/utils/hash';
 import {
@@ -14,6 +15,7 @@ import {
 
 export interface IntegrationTestContext {
   prisma: PrismaClient;
+  database: Database;
   redis: AppRedisClient;
   env: EnvConfig;
   app: Express;
@@ -54,18 +56,15 @@ export async function createIntegrationContext(): Promise<IntegrationTestContext
   process.env.BCRYPT_ROUNDS = '4';
   resetEnvCache();
 
-  const prisma = new PrismaClient({
-    datasources: {
-      db: { url: databaseUrl }
-    }
-  });
+  const database = createDatabase(databaseUrl);
+  const { prisma } = database;
   await prisma.$connect();
   await applyStoredProcedure(prisma, databaseUrl);
 
   const redis = createRedisClient(redisUrl);
   await connectRedis(redis);
 
-  const app = createApp({ prisma, redis, env });
+  const app = createApp({ database, redis, env });
 
   const resetState = async (): Promise<void> => {
     await prisma.audit_logs.deleteMany({});
@@ -79,7 +78,7 @@ export async function createIntegrationContext(): Promise<IntegrationTestContext
     await prisma.$disconnect();
   };
 
-  return { prisma, redis, env, app, resetState, teardown };
+  return { prisma, database, redis, env, app, resetState, teardown };
 }
 
 export async function seedTestUser(

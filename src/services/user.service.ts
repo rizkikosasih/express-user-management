@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import { Readable } from 'stream';
-import { PrismaClient, Role } from '@prisma/client';
+import { PrismaClient, Role } from '../generated/prisma/client';
 import { hasPermission } from '../config/permissions';
 import { UserRepository } from '../repositories/user.repository';
 import { AuthenticatedUser } from '../types/auth.type';

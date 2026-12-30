@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
-import { Role } from '@prisma/client';
+import { Role } from '../generated/prisma/client';
 import { getEnv } from '../config/env';
 import { AccessTokenPayload, RefreshTokenPayload } from '../types/auth.type';
 import { UnauthorizedError } from './errors';

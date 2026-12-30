@@ -2,7 +2,7 @@ import 'dotenv/config';
 import http from 'http';
 import { createApp } from './app';
 import { loadEnv } from './config/env';
-import prisma, { disconnectPrisma, initPrisma } from './prisma/client';
+import { getDatabase } from './prisma/client';
 import { logger } from './utils/logger';
 import { AppRedisClient, connectRedis, disconnectRedis, getRedisClient } from './utils/redis';
 
@@ -31,7 +31,7 @@ function registerShutdownHandlers(server: http.Server, redis: AppRedisClient): v
     try {
       await closeHttpServer(server);
       await disconnectRedis(redis);
-      await disconnectPrisma(prisma);
+      await getDatabase().prisma.$disconnect();
       process.exit(0);
     } catch (err: unknown) {
       logger.error('Error during graceful shutdown', {
@@ -51,10 +51,11 @@ function registerShutdownHandlers(server: http.Server, redis: AppRedisClient): v
 
 async function bootstrap(): Promise<void> {
   const env = loadEnv();
-  await initPrisma(prisma);
+  const database = getDatabase();
+  await database.prisma.$connect();
   const redis = await connectRedis(getRedisClient());
 
-  const app = createApp({ prisma, redis, env });
+  const app = createApp({ database, redis, env });
   const server = app.listen(env.PORT, (err?: Error) => {
     if (err) {
       logger.error('Failed to bind HTTP port', { port: env.PORT, error: err.message });
@@ -74,6 +75,5 @@ void bootstrap().catch(async (err: unknown) => {
     error: err instanceof Error ? err.message : String(err)
   });
   await disconnectRedis().catch(() => undefined);
-  await disconnectPrisma(prisma).catch(() => undefined);
   process.exit(1);
 });

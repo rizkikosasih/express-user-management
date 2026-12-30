@@ -1,4 +1,4 @@
-import { Role } from '@prisma/client';
+import { Role } from '../../../src/generated/prisma/client';
 import { describe, expect, it } from 'vitest';
 import { hasPermission, Permission, ROLE_PERMISSIONS } from '../../../src/config/permissions';
 
