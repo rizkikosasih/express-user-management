@@ -439,6 +439,8 @@ export const openApiSpec: Record<string, unknown> = {
       post: {
         tags: ['Auth'],
         summary: 'Rotasi refresh token dan terbitkan access token baru',
+        description:
+          'Setiap refresh token hanya dapat dipakai sekali. Pemakaian ulang mencabut seluruh sesi dalam keluarga token tersebut.',
         security: [{ refreshCookie: [] }, {}],
         requestBody: {
           required: false,
@@ -473,6 +475,8 @@ export const openApiSpec: Record<string, unknown> = {
       post: {
         tags: ['Auth'],
         summary: 'Cabut sesi refresh token dan bersihkan cookie',
+        description:
+          'Setelah sesi dicabut, access token dari keluarga token yang sama langsung ditolak.',
         security: [{ refreshCookie: [] }, {}],
         requestBody: {
           required: false,
@@ -677,6 +681,7 @@ export const openApiSpec: Record<string, unknown> = {
       delete: {
         tags: ['Users'],
         summary: 'Hapus lunak akun pengguna dengan verifikasi kata sandi admin',
+        description: 'Penghapusan akun mencabut semua sesi pengguna tersebut.',
         security: [{ bearerAuth: [] }],
         parameters: [userIdParameter],
         requestBody: {
@@ -701,6 +706,8 @@ export const openApiSpec: Record<string, unknown> = {
       put: {
         tags: ['Users'],
         summary: 'Ubah kata sandi akun pengguna',
+        description:
+          'Jika pengguna mengganti kata sandinya sendiri, sesi yang sedang dipakai tetap aktif dan semua sesi lainnya dicabut. Jika admin mengganti kata sandi pengguna lain, semua sesi pengguna tersebut dicabut.',
         security: [{ bearerAuth: [] }],
         parameters: [userIdParameter],
         requestBody: {

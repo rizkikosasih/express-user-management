@@ -118,7 +118,9 @@ Amplop galat umum (`400`, `401`, `403`, `404`, `409`, `429`, `500`):
 
 ## 5. Autentikasi JWT dan Kebijakan Otorisasi FGAC
 
-Access token berlaku 60 menit dan ditandatangani memakai `JWT_SECRET`. Refresh token berlaku 7 hari, membawa klaim `jti` dan `familyId`, serta ditandatangani memakai `JWT_REFRESH_SECRET` yang wajib berbeda dari `JWT_SECRET`. Sesi refresh disimpan di Redis dan dikirim melalui cookie `HttpOnly` (`refresh_token`, `SameSite=Lax`, `Path=/api/v1/auth`, `Secure` aktif di `production`).
+Access token berlaku 60 menit, memuat `familyId`, dan ditandatangani memakai `JWT_SECRET`. Pada setiap permintaan yang memerlukan autentikasi, middleware memeriksa keluarga sesi di Redis. Token tanpa `familyId` atau dengan keluarga yang sudah dicabut ditolak dengan `401 Unauthorized`. Jika Redis terputus, pemeriksaan sesi langsung gagal dengan `500 Internal Server Error` karena `disableOfflineQueue` aktif.
+
+Refresh token berlaku 7 hari, memuat `jti` dan `familyId`, serta ditandatangani memakai `JWT_REFRESH_SECRET` yang wajib berbeda dari `JWT_SECRET`. Token dikirim melalui cookie `refresh_token` (`HttpOnly`, `SameSite=Lax`, `Path=/api/v1/auth`, `Secure` aktif di `production`). Skrip Lua merotasi token sekali pakai secara atomik dan mencabut keluarga sesi jika token lama dipakai ulang.
 
 Otorisasi menggabungkan peran (`admin` dan `user`) dengan kebijakan Fine-Grained Access Control (FGAC) yang didefinisikan pada [permissions.ts](../../src/config/permissions.ts):
 
@@ -156,7 +158,7 @@ Setiap mutasi (`POST /users`, `PUT`, `PATCH`, `PUT /password`, `DELETE`, `POST /
 ## 7. Proteksi Transport, Rate Limiting, dan Logging
 
 - Kebijakan CORS mengizinkan origin secara eksplisit dari daftar `CORS_ORIGIN` (dipisahkan koma, tanpa wildcard `*`) dengan `credentials: true`.
-- Rate limiter bawaan membatasi `RATE_LIMIT_MAX=100` permintaan per `RATE_LIMIT_WINDOW_MS=600000` (10 menit) per alamat IP.
+- Batas laju bawaan ialah `RATE_LIMIT_MAX=100` permintaan per `RATE_LIMIT_WINDOW_MS=600000` (10 menit) untuk setiap IP. `TRUST_PROXY_HOPS` bernilai `0` secara bawaan. Isi `1` jika Express berada di balik satu Nginx. Jika nilainya melebihi jumlah proxy nyata, IP klien bisa dipalsukan.
 - Logger Winston menulis JSON terstruktur berisi `requestId`, `method`, `path`, `statusCode`, `durationMs`, dan `ip`. Header `Authorization`, nilai cookie, dan kata sandi tidak pernah ditulis ke log.
 
 Rincian payload dan skenario respons per domain tersedia pada [auth.md](./contracts/auth.md) dan [users.md](./contracts/users.md), sedangkan struktur skema data dicatat pada [ERD.md](../database/ERD.md).

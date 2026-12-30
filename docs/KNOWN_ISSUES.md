@@ -2,13 +2,9 @@
 
 Dokumen ini mencatat perilaku teknis spesifik pada MySQL 8.0, Prisma ORM, Redis, sesi HTTP, serta runtime pengujian dan eksekusi TypeScript di layanan `express-user-management` beserta solusi yang diterapkan di kode sumber.
 
-## 1. Kunci Posisional (`f0`/`f1`) dan Tipe `BigInt` pada Prisma MySQL `$queryRaw` untuk Stored Procedure
+## 1. Hasil `CALL` melalui `$queryRaw` pada Prisma 7.10.1
 
-Gejala: Eksekusi `CALL sp_count_active_users_by_role()` melalui `prisma.$queryRaw` pada MySQL tidak selalu mengembalikan kunci kolom bernama `role` dan `total`. Driver Prisma mengembalikan objek dengan kunci posisional `f0` dan `f1` (dan pada kondisi tertentu terbungkus dalam array bersarang), sedangkan nilai hasil `COUNT(*)` bertipe JavaScript `BigInt`. Pengiriman langsung nilai `BigInt` ke `res.json()` memicu galat `TypeError: Do not know how to serialize a BigInt`.
-
-Akar masalah: Protokol eksekusi `CALL` pada query engine Prisma untuk MySQL memetakan kolom result set berdasarkan urutan posisi (`f0`, `f1`, dan seterusnya) serta mempertahankan hasil agregasi integer 64-bit sebagai `BigInt`.
-
-Mitigasi yang diterapkan: Metode `UserRepository.countActiveUsersByRole()` pada [user.repository.ts](../src/repositories/user.repository.ts) membongkar lapisan array bersarang apabila elemen pertama berbentuk array, membaca kolom melalui fallback `row.role ?? row.f0` dan `row.total ?? row.f1 ?? 0`, lalu menormalisasi nilai jumlah menjadi tipe `number` menggunakan `Number(rawTotal)`. Selain itu, hasil akhir selalu diawali peta default `[admin: 0, user: 0]` sehingga kedua peran tetap muncul pada respons `GET /api/v1/users/summary` meski jumlah pengguna aktif salah satu peran bernilai `0`.
+Adapter MariaDB Prisma 7.10.1 salah membaca hasil `CALL sp_count_active_users_by_role()` lewat `$queryRaw`: nama kolom dan baris hasil hilang. [src/prisma/client.ts](../src/prisma/client.ts) memanggil stored procedure lewat `underlyingDriver()` dengan pool koneksi yang sama. `UserRepository.countActiveUsersByRole()` membaca kolom `role` dan `total`, mengubah jumlah menjadi `number`, dan tetap mengembalikan kedua peran meski salah satunya bernilai `0`.
 
 ## 2. Kebijakan `@unique` pada Kolom `username` saat Soft Delete
 
@@ -48,15 +44,13 @@ Gejala: Eksekusi pernyataan `DROP PROCEDURE` atau `CREATE PROCEDURE` melalui `pr
 
 Akar masalah: Protokol eksekusi prepared statement yang dipakai client Prisma untuk kueri mentah tidak mendukung pernyataan definisi routine (`CREATE PROCEDURE` dan `DROP PROCEDURE`) di MySQL.
 
-Mitigasi yang diterapkan: Skrip [apply-procedure.ts](../prisma/apply-procedure.ts) (`npm run db:procedure`) mengeksekusi definisi SQL stored procedure melalui CLI `prisma db execute --stdin --schema prisma/schema.prisma`. Saat dipanggil dari kode pengujian (`applyStoredProcedure(testPrisma)`), skrip memeriksa nama basis data aktif lewat `SELECT DATABASE()` untuk mencocokkan target ke `TEST_DATABASE_URL` (`user_management_test`) sehingga pemasangan routine pada basis data utama maupun basis data pengujian berjalan tanpa galat protokol prepared statement.
+Mitigasi yang diterapkan: Skrip [apply-procedure.ts](../prisma/apply-procedure.ts) (`npm run db:procedure`) mengeksekusi definisi SQL stored procedure melalui CLI `prisma db execute --stdin`. Saat dipanggil dari kode pengujian (`applyStoredProcedure(testPrisma)`), skrip memeriksa nama basis data aktif lewat `SELECT DATABASE()` untuk mencocokkan target ke `TEST_DATABASE_URL` (`user_management_test`) sehingga pemasangan routine pada basis data utama maupun basis data pengujian berjalan tanpa galat protokol prepared statement.
 
-## 7. Pembatasan Versi `vitest@^4.1.12` pada Runtime Node.js 20 LTS
+## 7. Batas Versi Runtime dan Tooling
 
-Gejala: Peningkatan `vitest` dan `@vitest/coverage-v8` ke versi mayor `5.x` memicu peringatan ketidakcocokan engine (`EBADENGINE`) atau kegagalan eksekusi pengujian pada lingkungan lokal maupun container `node:20-alpine3.21`.
-
-Akar masalah: Rilis `vitest@5.x` mensyaratkan runtime Node.js `>= 22.12.0`, sedangkan baseline runtime proyek ini adalah Node.js 20 LTS (`>= 20.19.0`, image produksi `node:20-alpine3.21`).
-
-Mitigasi yang diterapkan: Dependensi pengujian pada [package.json](../package.json) dipertahankan pada `vitest@^4.1.12` dan `@vitest/coverage-v8@^4.1.12` (terpasang `4.1.12`). Versi tersebut mencatat 0 kerentanan pada `npm audit`, kompatibel penuh dengan Node.js 20 LTS, dan menjalankan seluruh suite unit test serta integration test. Peningkatan ke `vitest@5.x` baru dilakukan apabila seluruh runtime proyek dan image Docker dinaikkan ke Node.js 22 LTS atau lebih baru.
+- Node.js 24 (minimal `24.15.0`) menggantikan Node.js 20. Vitest dan `@vitest/coverage-v8` kini memakai `^5.1.2`.
+- TypeScript tetap di `~6.0.3` karena `typescript-eslint` hanya menerima TypeScript di bawah 6.1. TypeScript 7 ditahan.
+- Prisma tetap pada `^7.10.1` karena dukungan MySQL pada Prisma 8 masih Early Access dan memerlukan MySQL 8.4. Proyek masih memakai MySQL 8.0.
 
 ## 8. Eksekusi Skrip Prisma via `tsx` untuk `@faker-js/faker@10` ESM-Only di Paket CommonJS
 
@@ -64,4 +58,20 @@ Gejala: Menjalankan [seed.ts](../prisma/seed.ts) atau [apply-procedure.ts](../pr
 
 Akar masalah: `@faker-js/faker@10` didistribusikan eksklusif sebagai paket ESM (ESM-only), sementara `ts-node` pada mode CommonJS menerjemahkan pernyataan `import` menjadi pemanggilan `require()` yang tidak dapat memuat modul ESM secara langsung.
 
-Mitigasi yang diterapkan: Dependensi `ts-node` dan `ts-node-dev` diganti dengan `tsx` (`^4.23.15`, terpasang `4.23.15`) pada [package.json](../package.json) untuk skrip `dev` (`tsx watch src/server.ts`), `db:procedure` (`tsx prisma/apply-procedure.ts`), dan `seed` (`tsx prisma/seed.ts`). Runner `tsx` menangani interoperabilitas ESM dan CommonJS secara transparan tanpa mengubah konfigurasi kompilasi CommonJS pada layanan produksi.
+Skrip `dev`, `db:procedure`, dan `seed` pada [package.json](../package.json) dijalankan lewat `tsx` (`^4.23.18`). Hasil kompilasi layanan produksi tetap memakai CommonJS.
+
+## 9. Versi Paksa Dependensi Prisma
+
+`overrides` pada [package.json](../package.json) memaksa `effect` ke `3.22.6` dan `mysql2` ke `3.27.0` untuk menutup kerentanan tingkat tinggi pada dependensi bawaan Prisma 7.10.1. Hapus kedua aturan setelah Prisma memakai versi paket yang sudah diperbaiki.
+
+## 10. Login Bersamaan dengan Perubahan Kata Sandi
+
+Permintaan login yang sudah membaca hash lama masih bisa lolos dalam selang sangat singkat saat kata sandi diganti. Jika permintaan itu membuat keluarga sesi setelah pencabutan selesai, sesi baru tersebut tetap aktif.
+
+## 11. Login Ulang Setelah Pemasangan
+
+Semua pengguna harus login ulang satu kali setelah versi ini dipasang. Access token lama tidak membawa `familyId`, dan sesi lama tidak tercatat di indeks keluarga per pengguna.
+
+## 12. Ekstensi Impor Prisma Client pada Image Produksi
+
+Pertahankan `importFileExtension = ""` pada generator di [schema.prisma](../prisma/schema.prisma). Impor relatif hasil generasi harus tanpa ekstensi agar hasil kompilasi CommonJS dapat dimuat saat image produksi dijalankan.
