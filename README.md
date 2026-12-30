@@ -1,5 +1,7 @@
 # Backend RESTful API Manajemen Pengguna (`express-user-management`)
 
+![Pratinjau layanan REST API manajemen pengguna](./docs/og-image.png)
+
 Layanan REST API untuk manajemen pengguna dengan autentikasi JWT, pencatatan audit dalam transaksi, ringkasan lewat stored procedure, dan ekspor CSV streaming.
 
 ## Stack Teknologi dan Tooling
