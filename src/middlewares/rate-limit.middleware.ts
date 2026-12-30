@@ -1,5 +1,5 @@
 import { RequestHandler } from 'express';
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import { getEnv } from '../config/env';
 
 export interface RateLimiterOptions {

@@ -55,7 +55,11 @@ async function bootstrap(): Promise<void> {
   const redis = await connectRedis(getRedisClient());
 
   const app = createApp({ prisma, redis, env });
-  const server = app.listen(env.PORT, () => {
+  const server = app.listen(env.PORT, (err?: Error) => {
+    if (err) {
+      logger.error('Failed to bind HTTP port', { port: env.PORT, error: err.message });
+      process.exit(1);
+    }
     logger.info('Backend HTTP server listening', {
       port: env.PORT,
       nodeEnv: env.NODE_ENV
