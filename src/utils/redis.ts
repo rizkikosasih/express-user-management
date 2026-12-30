@@ -8,7 +8,8 @@ let defaultClient: AppRedisClient | null = null;
 
 export function createRedisClient(url?: string): AppRedisClient {
   const client = createClient({
-    url: url ?? getEnv().REDIS_URL
+    url: url ?? getEnv().REDIS_URL,
+    disableOfflineQueue: true
   });
 
   client.on('error', (err: unknown) => {

@@ -1,6 +1,5 @@
 import { RequestHandler, Router } from 'express';
 import { UserController } from '../controllers/user.controller';
-import { authMiddleware } from '../middlewares/auth.middleware';
 import { authorize } from '../middlewares/rbac.middleware';
 import { validateRequest } from '../middlewares/validate.middleware';
 import { asyncHandler } from '../utils/async-handler';
@@ -17,7 +16,7 @@ import {
 
 export function createUserRouter(
   userController: UserController,
-  authHandler: RequestHandler = authMiddleware
+  authHandler: RequestHandler
 ): Router {
   const router = Router();
 

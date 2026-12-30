@@ -27,6 +27,7 @@ export function generateAccessToken(
       sub: String(payload.id),
       username: payload.username,
       role: payload.role,
+      familyId: payload.familyId,
       type: 'access'
     },
     signingSecret,
@@ -48,14 +49,20 @@ export function verifyAccessToken(token: string, secret?: string): AccessTokenPa
       throw new UnauthorizedError();
     }
 
-    if (typeof decoded.username !== 'string' || !isValidRole(decoded.role)) {
+    if (
+      typeof decoded.username !== 'string' ||
+      typeof decoded.familyId !== 'string' ||
+      decoded.familyId.length === 0 ||
+      !isValidRole(decoded.role)
+    ) {
       throw new UnauthorizedError();
     }
 
     return {
       id,
       username: decoded.username,
-      role: decoded.role
+      role: decoded.role,
+      familyId: decoded.familyId
     };
   } catch (err: unknown) {
     if (err instanceof UnauthorizedError) {

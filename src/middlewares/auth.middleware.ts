@@ -1,34 +1,34 @@
 import { NextFunction, Request, RequestHandler, Response } from 'express';
+import { AccessTokenPayload } from '../types/auth.type';
 import { UnauthorizedError } from '../utils/errors';
 import { verifyAccessToken } from '../utils/jwt';
 
-export function createAuthMiddleware(secret?: string): RequestHandler {
-  return (req: Request, _res: Response, next: NextFunction): void => {
-    const authHeader = req.header('authorization');
-    if (!authHeader) {
-      next(new UnauthorizedError());
-      return;
-    }
+export type SessionChecker = (familyId: string) => Promise<boolean>;
 
-    const match = authHeader.match(/^Bearer\s+(.+)$/i);
-    const token = match?.[1]?.trim();
-    if (!token) {
-      next(new UnauthorizedError());
-      return;
-    }
-
-    try {
-      const payload = verifyAccessToken(token, secret);
-      req.user = {
-        id: payload.id,
-        username: payload.username,
-        role: payload.role
-      };
-      next();
-    } catch {
-      next(new UnauthorizedError());
-    }
-  };
+function authenticate(req: Request, secret?: string): AccessTokenPayload {
+  const match = req.header('authorization')?.match(/^Bearer\s+(.+)$/i);
+  const token = match?.[1]?.trim();
+  if (!token) {
+    throw new UnauthorizedError();
+  }
+  return verifyAccessToken(token, secret);
 }
 
-export const authMiddleware: RequestHandler = createAuthMiddleware();
+export function createAuthMiddleware(
+  isSessionActive: SessionChecker,
+  secret?: string
+): RequestHandler {
+  return async (req: Request, _res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const payload = authenticate(req, secret);
+      if (!(await isSessionActive(payload.familyId))) {
+        throw new UnauthorizedError();
+      }
+      req.user = payload;
+    } catch (err: unknown) {
+      next(err);
+      return;
+    }
+    next();
+  };
+}

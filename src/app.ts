@@ -94,12 +94,16 @@ function registerApiRoutes(
     userRepository,
     auditService,
     redis,
+    authRepository,
     env.BCRYPT_ROUNDS
   );
 
   const authController = new AuthController(authService, env);
   const userController = new UserController(userService);
-  const authHandler = createAuthMiddleware(env.JWT_SECRET);
+  const authHandler = createAuthMiddleware(
+    (familyId) => authRepository.isFamilyActive(familyId),
+    env.JWT_SECRET
+  );
 
   app.use('/api/v1/auth', createAuthRouter(authController));
   app.use('/api/v1/users', createUserRouter(userController, authHandler));

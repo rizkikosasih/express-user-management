@@ -31,7 +31,7 @@ describe('utils/jwt', () => {
   it('signs and verifies access tokens with expected claims and expiration', () => {
     const beforeMs = Date.now();
     const { token, expiredAt } = generateAccessToken(
-      { id: 12, username: 'alice_admin', role: Role.admin },
+      { id: 12, username: 'alice_admin', role: Role.admin, familyId: 'f1' },
       ACCESS_SECRET
     );
     const afterMs = Date.now();
@@ -40,7 +40,8 @@ describe('utils/jwt', () => {
     expect(verified).toEqual({
       id: 12,
       username: 'alice_admin',
-      role: Role.admin
+      role: Role.admin,
+      familyId: 'f1'
     });
 
     const decoded = jwt.decode(token) as jwt.JwtPayload;
@@ -90,11 +91,17 @@ describe('utils/jwt', () => {
     });
     resetEnvCache();
 
-    const access = generateAccessToken({ id: 5, username: 'env_user', role: Role.user });
+    const access = generateAccessToken({
+      id: 5,
+      username: 'env_user',
+      role: Role.user,
+      familyId: 'f1'
+    });
     expect(verifyAccessToken(access.token)).toEqual({
       id: 5,
       username: 'env_user',
-      role: Role.user
+      role: Role.user,
+      familyId: 'f1'
     });
 
     const refresh = generateRefreshToken({ userId: 5 });
@@ -107,7 +114,7 @@ describe('utils/jwt', () => {
 
   it('rejects cross-secret token verification', () => {
     const access = generateAccessToken(
-      { id: 1, username: 'admin', role: Role.admin },
+      { id: 1, username: 'admin', role: Role.admin, familyId: 'f1' },
       ACCESS_SECRET
     );
     const refresh = generateRefreshToken({ userId: 1 }, REFRESH_SECRET);
@@ -125,7 +132,7 @@ describe('utils/jwt', () => {
       { expiresIn: 60 }
     );
     const accessWithRefreshSecret = jwt.sign(
-      { sub: '1', username: 'alice', role: Role.admin, type: 'access' },
+      { sub: '1', username: 'alice', role: Role.admin, familyId: 'f1', type: 'access' },
       REFRESH_SECRET,
       { expiresIn: 60 }
     );
@@ -138,21 +145,30 @@ describe('utils/jwt', () => {
     );
   });
 
+  it('rejects access tokens without a familyId or with an empty familyId', () => {
+    const claims = { sub: '1', username: 'alice', role: Role.user, type: 'access' };
+    const missingFamily = jwt.sign(claims, ACCESS_SECRET);
+    const emptyFamily = jwt.sign({ ...claims, familyId: '' }, ACCESS_SECRET);
+
+    expect(() => verifyAccessToken(missingFamily, ACCESS_SECRET)).toThrow(UnauthorizedError);
+    expect(() => verifyAccessToken(emptyFamily, ACCESS_SECRET)).toThrow(UnauthorizedError);
+  });
+
   it('rejects malformed, expired, or invalid-claim access and refresh tokens', () => {
     const invalidSubAccess = jwt.sign(
-      { sub: '0', username: 'alice', role: Role.admin, type: 'access' },
+      { sub: '0', username: 'alice', role: Role.admin, familyId: 'f1', type: 'access' },
       ACCESS_SECRET
     );
     const invalidRoleAccess = jwt.sign(
-      { sub: '1', username: 'alice', role: 'superadmin', type: 'access' },
+      { sub: '1', username: 'alice', role: 'superadmin', familyId: 'f1', type: 'access' },
       ACCESS_SECRET
     );
     const missingUsernameAccess = jwt.sign(
-      { sub: '1', role: Role.user, type: 'access' },
+      { sub: '1', role: Role.user, familyId: 'f1', type: 'access' },
       ACCESS_SECRET
     );
     const expiredAccess = jwt.sign(
-      { sub: '1', username: 'alice', role: Role.user, type: 'access' },
+      { sub: '1', username: 'alice', role: Role.user, familyId: 'f1', type: 'access' },
       ACCESS_SECRET,
       { expiresIn: -10 }
     );
