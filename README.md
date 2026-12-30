@@ -1,21 +1,21 @@
 # Backend RESTful API Manajemen Pengguna (`express-user-management`)
 
-Layanan backend RESTful API berbasis Node.js 20 LTS (`>= 20.19.0`), Express 4, TypeScript 5.6+ (`strict: true`), Prisma 5 (MySQL 8.0), Redis 8, dan OpenAPI 3.0.3 untuk autentikasi sesi JWT, manajemen pengguna berdataset besar (>= 5000 baris), audit trail atomik, ringkasan via stored procedure, serta ekspor CSV streaming.
+Layanan REST API untuk manajemen pengguna dengan autentikasi JWT, pencatatan audit dalam transaksi, ringkasan lewat stored procedure, dan ekspor CSV streaming.
 
 ## Stack Teknologi dan Tooling
 
 | Komponen | Teknologi dan Versi | Peran |
 | :--- | :--- | :--- |
-| Runtime | Node.js 20 LTS (`>= 20.19.0`, image `node:20-alpine3.21`) | Lingkungan eksekusi layanan dan build container |
-| Framework HTTP | Express 4 (`4.22.3`, dependensi `^4.18.2`) | Routing RESTful API dan pipeline middleware |
-| Bahasa dan Tipe | TypeScript 5.6+ (`^5.6.0`, terpasang `5.9.2`, `strict: true`) | Pengecekan tipe statis ketat tanpa tipe `any` |
-| ORM dan Basis Data | Prisma 5 (`5.22.0`, `^5.15.0`) dan MySQL 8.0 | Migrasi skema, kueri relasional, transaksi audit, dan stored procedure |
-| Cache dan Sesi | Redis 8 dengan klien `redis` v4 (`4.7.1`) | Sesi refresh token dan cache daftar/detail pengguna TTL 60 detik |
-| Hashing dan Validasi | `bcrypt` v6 (`6.0.0`) dan `zod` v4 (`4.6.7`) | Hashing kata sandi serta validasi fail-fast env dan payload HTTP |
-| Runner TypeScript | `tsx` v4 (`4.23.15`) | Mode dev (`tsx watch`) dan eksekusi skrip Prisma, menggantikan `ts-node` serta `ts-node-dev` |
-| Seeder Dummy | `@faker-js/faker` v10 (`10.6.0`) | Pembangkitan 5000 akun dummy deterministik secara idempoten |
-| Pengujian dan Cakupan | Vitest v4 (`4.1.12`), `@vitest/coverage-v8` (`4.1.12`), Supertest (`7.3.2`) | Unit test, integration test HTTP, dan cakupan kode v8 minimal 80% |
-| Linter dan Formatter | ESLint v10 (`10.16.0`) Flat Config ([eslint.config.mjs](./eslint.config.mjs)) dan Prettier v3 (`3.6.2`) | Pemeriksaan aturan statis (`@eslint/js` `10.0.1`, `typescript-eslint` `8.75.0`, `eslint-config-prettier` `10.2.0`, `globals` `17.15.0`) dan format kode |
+| Runtime | Node.js 24 LTS (minimal `24.15.0`, image `node:24-alpine3.24`) | Menjalankan layanan dan membangun image |
+| Framework HTTP | Express 5 (`^5.3.0`) dan OpenAPI 3.0.3 | Rute, middleware, dan dokumentasi API |
+| Bahasa dan Tipe | TypeScript 6.0 (`~6.0.3`, `strict: true`) | Pemeriksaan tipe statis |
+| ORM dan Basis Data | Prisma `^7.10.1` dengan `@prisma/adapter-mariadb` `^7.10.1`, MySQL 8.0 | Migrasi, kueri, transaksi audit, dan stored procedure |
+| Cache dan Sesi | Redis 8 dengan klien `redis` 6 (`^6.4.0`) | Penyimpanan sesi dan cache daftar/detail pengguna selama 60 detik |
+| Hashing dan Validasi | `bcrypt` `^6.0.0` dan `zod` `^4.6.7` | Hashing kata sandi dan validasi variabel lingkungan serta permintaan HTTP |
+| Runner TypeScript | `tsx` `^4.23.18` | Mode pengembangan dan eksekusi skrip Prisma |
+| Seeder Dummy | `@faker-js/faker` `^10.6.0` | Membuat 5000 akun dummy secara deterministik dan idempoten |
+| Pengujian dan Cakupan | Vitest 5 dan `@vitest/coverage-v8` (`^5.1.2`), Supertest (`^7.3.2`) | Unit test, integration test HTTP, dan pengukuran cakupan |
+| Linter dan Formatter | ESLint `^10.17.0` ([eslint.config.mjs](./eslint.config.mjs)) dan Prettier `^3.10.3` | Pemeriksaan kode (`@eslint/js` `^10.0.1`, `typescript-eslint` `^8.79.0`, `eslint-config-prettier` `^10.2.0`, `globals` `^17.15.1`) dan pemeriksaan format |
 
 ## Arsitektur Berlapis dan Otorisasi FGAC
 
@@ -37,7 +37,11 @@ Pembagian tanggung jawab antar lapisan pada `src/`:
 - `src/middlewares/`: korelasi `X-Request-Id` dengan logger Winston JSON, pembatasan laju per IP, verifikasi JWT akses, validasi skema Zod v4 (`params`, `query`, `body`), guard FGAC (`authorize`), dan pemetaan galat terpusat (`errorMiddleware`).
 - `src/routes/` dan `src/controllers/`: pendaftaran rute `/api/v1/*`, pembungkus async (`asyncHandler`), pembacaan cookie/body, serta pembentukan kode status dan header HTTP (`Location`, `Set-Cookie`, `Content-Disposition`).
 - `src/services/`: orkestrasi autentikasi (rotasi refresh token dan reuse detection), caching daftar/detail pengguna di Redis TTL 60 detik dengan invalidasi O(1), kebijakan kompleksitas kata sandi pada pembuatan user dan penggantian kata sandi, filter status aktif/terhapus/semua, pemulihan akun terhapus lunak (`RESTORE`), transaksi atomik bersama `AuditService`, serta aliran ekspor CSV per potongan 500 baris.
-- `src/repositories/`: akses kueri Prisma untuk `users` dan `audit_logs`, eksekusi stored procedure `sp_count_active_users_by_role()`, serta operasi transaksi Redis `MULTI/EXEC` untuk sesi refresh token.
+- `src/repositories/`: kueri Prisma untuk `users` dan `audit_logs`, pemanggilan stored procedure `sp_count_active_users_by_role()` lewat driver MariaDB, serta operasi sesi di Redis.
+
+Access token memuat `familyId`. Middleware memeriksa keluarga sesi di Redis pada setiap permintaan yang memerlukan autentikasi. Refresh token hanya bisa dipakai sekali. Skrip Lua merotasi token secara atomik dan mencabut keluarga sesi jika token lama dipakai ulang.
+
+Saat pengguna mengganti kata sandinya sendiri, hanya sesi yang sedang dipakai yang tetap aktif. Saat admin mengganti kata sandi pengguna lain atau menghapus akunnya, semua sesi pengguna tersebut dicabut. Jika pencabutan di Redis gagal, transaksi MySQL dibatalkan. Saat koneksi Redis putus, permintaan yang perlu memeriksa atau mengubah sesi langsung gagal dengan `500` karena `disableOfflineQueue` aktif.
 
 Kebijakan Fine-Grained Access Control (FGAC) diterapkan pada lapisan aplikasi untuk dua peran (`admin` dan `user`) tanpa menambah tabel baru:
 
@@ -46,10 +50,10 @@ Kebijakan Fine-Grained Access Control (FGAC) diterapkan pada lapisan aplikasi un
 
 ## Prasyarat
 
-- Node.js 20 LTS (`>= 20.19.0`) dan npm
+- Node.js 24 LTS (minimal `24.15.0`) dan npm
 - MySQL 8.0 (basis data `user_management` untuk aplikasi dan `user_management_test` untuk integration test dengan collation case-insensitive `utf8mb4_unicode_ci`)
-- Redis 8 (klien `redis` v4; DB index `0` untuk aplikasi dan DB index `1` untuk isolasi integration test)
-- Docker dan Docker Compose (opsional untuk orkestrasi container berbasis `node:20-alpine3.21` bersama layanan `local-mysql` dan `local-redis` pada jaringan eksternal `services_default`)
+- Redis 8 (DB `0` untuk aplikasi, DB `1` untuk integration test)
+- Docker dan Docker Compose (opsional untuk menjalankan image `node:24-alpine3.24` bersama layanan `local-mysql` dan `local-redis` pada jaringan eksternal `services_default`)
 
 ## Konfigurasi `.env` dan Pemetaan Port
 
@@ -79,6 +83,7 @@ Aplikasi memvalidasi seluruh variabel lingkungan secara fail-fast saat startup m
 | `CORS_ORIGIN` | Ya | - | Daftar origin `http`/`https` dipisahkan koma tanpa wildcard (contoh: `http://localhost:3040,http://127.0.0.1:3040`) |
 | `RATE_LIMIT_WINDOW_MS` | Tidak | `600000` | Jendela waktu pembatasan laju dalam milidetik (10 menit) |
 | `RATE_LIMIT_MAX` | Tidak | `100` | Jumlah permintaan maksimum per IP dalam satu jendela waktu |
+| `TRUST_PROXY_HOPS` | Tidak | `0` | Jumlah proxy tepercaya di depan Express. Isi `1` jika hanya ada satu Nginx. Nilai yang melebihi jumlah proxy nyata memungkinkan pemalsuan IP klien. |
 | `BCRYPT_ROUNDS` | Tidak | `10` | Jumlah putaran hashing bcrypt (`4` sampai `15`) |
 | `SEED_ADMIN_USERNAME` | Seeder | - | Username akun admin awal (minimal 4 karakter) |
 | `SEED_ADMIN_PASSWORD` | Seeder | - | Kata sandi akun admin awal (minimal 8 karakter) |
@@ -86,12 +91,14 @@ Aplikasi memvalidasi seluruh variabel lingkungan secara fail-fast saat startup m
 
 ## Penyiapan Basis Data, Stored Procedure, Seeder, dan SQL Dump
 
-Instal dependensi dan hasilkan Prisma Client terlebih dahulu:
+Setelah clone, instal dependensi dan hasilkan Prisma Client:
 
 ```bash
-npm install
-npm run prisma:generate
+npm ci
+npx prisma generate
 ```
+
+Prisma Client dihasilkan di `src/generated/prisma` dan tidak masuk Git. `npm run dev` menjalankan `prisma generate` otomatis lewat skrip `predev`. Prisma CLI membaca `DATABASE_URL` dan lokasi skema dari `prisma.config.ts`.
 
 ### 1. Migrasi Prisma
 
@@ -115,11 +122,11 @@ Pasang stored procedure yang digunakan oleh `GET /api/v1/users/summary`:
 npm run db:procedure
 ```
 
-Skrip `prisma/apply-procedure.ts` dijalankan melalui `tsx` v4 (`4.23.15`) dan mengeksekusi definisi routine lewat `prisma db execute --stdin` agar terhindar dari batasan protokol prepared statement MySQL 1295. Berkas SQL definisi mandiri juga tersedia pada [prisma/stored_procedure.sql](./prisma/stored_procedure.sql).
+Skrip `prisma/apply-procedure.ts` dijalankan melalui `tsx` v4 (`^4.23.18`) dan mengeksekusi definisi routine lewat `prisma db execute --stdin` agar terhindar dari batasan protokol prepared statement MySQL 1295. Berkas SQL definisi mandiri juga tersedia pada [prisma/stored_procedure.sql](./prisma/stored_procedure.sql).
 
 ### 3. Seeder >= 5000 Baris
 
-Isi basis data dengan 1 akun admin dan 5000 akun dummy peran `user` menggunakan `@faker-js/faker` v10 (`10.6.0`) secara idempoten melalui `tsx` v4 (`4.23.15`), dengan hashing `bcrypt` v6 (`6.0.0`) dilakukan sekali di luar loop dan penyisipan per potongan 500 baris:
+Isi basis data dengan 1 akun admin dan 5000 akun dummy peran `user` menggunakan `@faker-js/faker` v10 (`10.6.0`) secara idempoten melalui `tsx` v4 (`^4.23.18`), dengan hashing `bcrypt` v6 (`6.0.0`) dilakukan sekali di luar loop dan penyisipan per potongan 500 baris:
 
 ```bash
 npm run seed
@@ -163,7 +170,7 @@ docker compose -f docker-compose.yml build backend
 docker compose up -d
 ```
 
-Image produksi pada `Dockerfile` memakai multi-stage build `node:20-alpine3.21`, paket `openssl` untuk query engine Prisma, user non-root `node`, exec-form `CMD`, dan `HEALTHCHECK` menuju `GET /api/v1/health`.
+`Dockerfile` memakai `node:24-alpine3.24` untuk tahap build dan produksi. Tahap build memasang `openssl` dan menjalankan `npx prisma generate` sebelum kompilasi. Image produksi menjalankan layanan sebagai pengguna `node` dan memeriksa `GET /api/v1/health`.
 
 ## Versi API (`/api/v1`) dan Akses Dokumentasi Swagger
 
@@ -181,7 +188,7 @@ Seluruh skrip verifikasi dapat dijalankan dari root repositori `express-user-man
 
 ```bash
 npm audit
-npm audit --omit=dev
+npm audit --omit=dev --audit-level=high
 npm run typecheck
 npm run lint
 npm run format
@@ -189,23 +196,22 @@ npm run build
 npm run test:coverage
 ```
 
-Kedua perintah audit (`npm audit` untuk seluruh dependensi dan `npm audit --omit=dev` untuk dependensi produksi) wajib keluar dengan status 0 dan `0 vulnerabilities`.
+Push ke `main` dan pull request dengan tujuan `main` menjalankan pemeriksaan CI `verifikasi`. Temuan audit dependensi produksi tingkat tinggi atau lebih berat menahan penggabungan PR. Audit penuh mingguan hanya melaporkan temuan.
 
 Skrip tambahan yang tersedia pada `package.json`:
 
 - `npm run lint` dan `npm run lint:fix` menjalankan ESLint v10 Flat Config (`eslint .` dan `eslint . --fix`) sesuai [eslint.config.mjs](./eslint.config.mjs).
-- `npm run format` dan `npm run format:fix` menjalankan Prettier v3 (`3.6.2`) pada `src/**/*.ts`, `prisma/**/*.ts`, dan `tests/**/*.ts` (`*.md` dikecualikan melalui `.prettierignore`).
+- `npm run format` dan `npm run format:fix` menjalankan Prettier pada `src/**/*.ts`, `prisma/**/*.ts`, dan `tests/**/*.ts`. `.prettierignore` mengecualikan Markdown dan berkas hasil generasi Prisma.
 - `npm run test:unit` untuk menjalankan unit test tanpa ketergantungan MySQL/Redis.
 - `npm run test:integration` untuk menjalankan integration test terhadap `user_management_test` dan Redis DB index `1`.
 - `npm test` untuk menjalankan seluruh suite Vitest tanpa laporan cakupan.
 
-Konfigurasi Vitest v4 (`4.1.12`) pada [vitest.config.ts](./vitest.config.ts) bersama `@vitest/coverage-v8` (`4.1.12`) menetapkan ambang cakupan minimal `80%` untuk masing-masing metrik `Lines`, `Functions`, `Branches`, dan `Statements` (cakupan aktual terverifikasi: `12` berkas uji, `86` pengujian lulus; `Statements` `98.58%`, `Branches` `90.38%`, `Functions` `97.04%`, `Lines` `98.58%`). Versi Vitest dipertahankan pada cabang `4.x` demi kompatibilitas runtime Node.js 20 LTS (penjelasan pada [docs/KNOWN_ISSUES.md](./docs/KNOWN_ISSUES.md)). Sebelum menjalankan integration test, pastikan basis data uji `user_management_test` telah memiliki skema migrasi dan stored procedure sesuai `TEST_DATABASE_URL`, serta Redis dapat dijangkau pada `TEST_REDIS_URL`.
+[vitest.config.ts](./vitest.config.ts) menetapkan ambang cakupan 80% untuk baris, fungsi, cabang, dan pernyataan. Sebelum menjalankan integration test, terapkan migrasi dan pasang stored procedure pada `user_management_test` sesuai `TEST_DATABASE_URL`. Pastikan Redis dapat dijangkau pada `TEST_REDIS_URL`.
 
 ## Dokumentasi Terkait
 
-- [DEV_LOG.md](./DEV_LOG.md): log aktivitas pengembangan harian bulan aktif.
 - [docs/database/ERD.md](./docs/database/ERD.md): diagram relasi entitas, spesifikasi kolom, indeks B-Tree, dan stored procedure.
 - [docs/api/STANDARDIZATION.md](./docs/api/STANDARDIZATION.md): standar RESTful API, amplop respons/galat, header, FGAC, paginasi, dan cache Redis.
 - [docs/api/contracts/auth.md](./docs/api/contracts/auth.md): kontrak endpoint `/api/v1/auth/*` beserta diagram rotasi refresh token dan reuse detection.
 - [docs/api/contracts/users.md](./docs/api/contracts/users.md): kontrak endpoint `/api/v1/users/*` (termasuk filter `status` dan `/restore`), `/api/v1/health`, dan `/api/docs*`.
-- [docs/KNOWN_ISSUES.md](./docs/KNOWN_ISSUES.md): katalog kendala teknis MySQL, Prisma, Redis, Vitest, interoperabilitas ESM/CommonJS, dan mitigasinya.
+- [docs/KNOWN_ISSUES.md](./docs/KNOWN_ISSUES.md): kendala teknis yang diketahui dan penanganannya.

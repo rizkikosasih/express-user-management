@@ -110,7 +110,7 @@ Mengeksekusi stored procedure MySQL `sp_count_active_users_by_role()` untuk meng
 }
 ```
 
-Detail normalisasi kunci posisional `f0`/`f1` dan tipe `BigInt` Prisma pada stored procedure dicatat di [KNOWN_ISSUES.md](../../KNOWN_ISSUES.md).
+Aplikasi memanggil stored procedure lewat driver MariaDB karena `$queryRaw` pada Prisma 7.10.1 tidak membaca hasil `CALL` dengan benar. Lihat [KNOWN_ISSUES.md](../../KNOWN_ISSUES.md).
 
 ### Kondisi Galat
 
@@ -346,7 +346,7 @@ Mengembalikan amplop `{ "data": PublicUser }` dengan struktur yang sama seperti 
 
 ## 8. Pengubahan Kata Sandi (`PUT /api/v1/users/:id/password`)
 
-Mengganti kata sandi akun aktif dengan hash bcrypt baru, mengisi `updated_by`, mencatat `audit_logs` (`action: UPDATE_PASSWORD`, `before: null`, `after: { "passwordChanged": true }` tanpa plaintext maupun hash kata sandi) dalam satu transaksi, dan menginvalidasi cache.
+Server menyimpan hash bcrypt baru, mengisi `updated_by`, dan mencatat `audit_logs` (`action: UPDATE_PASSWORD`, `before: null`, `after: { "passwordChanged": true }`, tanpa kata sandi maupun hash). Sebelum transaksi MySQL selesai, server mencabut sesi di Redis. Saat pengguna mengganti kata sandinya sendiri, hanya sesi yang sedang dipakai yang tetap aktif. Saat admin mengganti kata sandi pengguna lain, semua sesi pengguna tersebut dicabut. Jika operasi Redis gagal, transaksi MySQL dibatalkan dan server mengembalikan `500 Internal Server Error`. Server menginvalidasi cache setelah transaksi berhasil.
 
 ### Otorisasi dan Validasi Request Body
 
@@ -382,7 +382,7 @@ Mengembalikan status `204 No Content` tanpa body.
 
 ## 9. Penghapusan Lunak Pengguna (`DELETE /api/v1/users/:id`)
 
-Menandai akun target sebagai terhapus lunak (`deleted_at = NOW()`, `updated_by = actor.id`), mencatat `audit_logs` (`action: DELETE`, memuat snapshot `before` dan `after` tanpa `password_hash`) dalam satu transaksi, serta menginvalidasi cache Redis.
+Server menandai akun target sebagai terhapus lunak (`deleted_at = NOW()`, `updated_by = actor.id`) dan mencatat `audit_logs` (`action: DELETE`, dengan `before` dan `after` tanpa `password_hash`). Sebelum transaksi MySQL selesai, server mencabut semua sesi target di Redis. Jika operasi Redis gagal, transaksi dibatalkan dan server mengembalikan `500 Internal Server Error`. Server menginvalidasi cache setelah transaksi berhasil.
 
 ### Otorisasi dan Proteksi Penghapusan
 

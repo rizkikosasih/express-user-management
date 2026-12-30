@@ -17,21 +17,20 @@ sequenceDiagram
   Klien->>AuthAPI: "POST /api/v1/auth/login"
   AuthAPI->>MySQL: "Cari pengguna aktif (deleted_at IS NULL)"
   MySQL-->>AuthAPI: "Data pengguna dan password_hash"
-  AuthAPI->>Redis: "MULTI SET auth:refresh:<jti1> dan auth:family:<familyId> (TTL 7 hari)"
+  AuthAPI->>Redis: "MULTI/EXEC: simpan token, keluarga sesi, dan indeks pengguna (TTL 7 hari)"
   AuthAPI-->>Klien: "200 OK { data: { token, user, expiredAt } } + Set-Cookie refresh_token"
 
   Klien->>AuthAPI: "POST /api/v1/auth/refresh (Cookie refresh_token jti1)"
-  AuthAPI->>Redis: "Periksa auth:refresh:<jti1>"
-  Redis-->>AuthAPI: "Sesi aktif ditemukan"
   AuthAPI->>MySQL: "Verifikasi pengguna masih aktif"
-  AuthAPI->>Redis: "MULTI DEL jti1, SET auth:refresh:<jti2>, SET auth:family:<familyId>"
+  AuthAPI->>Redis: "Lua: cocokkan jti1 dengan sesi aktif, lalu ganti dengan jti2"
   AuthAPI-->>Klien: "200 OK { data: { token baru, user, expiredAt } } + Set-Cookie jti2"
 
   Klien->>AuthAPI: "POST /api/v1/auth/refresh (Token lama jti1 dipakai ulang)"
-  AuthAPI->>Redis: "auth:refresh:<jti1> kosong, tetapi auth:family:<familyId> masih aktif"
-  AuthAPI->>Redis: "Cabut seluruh keluarga sesi (DEL auth:family:<familyId> dan auth:refresh:<jti2>)"
+  AuthAPI->>Redis: "Lua: jti1 tidak cocok, cabut keluarga sesi beserta jti2"
   AuthAPI-->>Klien: "401 Unauthorized { message: Unauthorized }"
 ```
+
+Redis menyimpan data token per `auth:refresh:<jti>`, `jti` aktif per `auth:family:<familyId>`, dan indeks keluarga per pengguna di `auth:user:<id>:families`. Access token memuat `familyId` yang diperiksa di Redis setiap kali dipakai pada endpoint terautentikasi.
 
 ## 1. Login (`POST /api/v1/auth/login`)
 
@@ -90,6 +89,7 @@ Contoh body respons:
 - `400 Bad Request`: validasi field gagal (`{ "message": "Invalid Input", "validations": { ... } }`) atau sintaks JSON rusak (`{ "message": "Bad Request" }`).
 - `401 Unauthorized`: `{ "message": "username atau password salah" }` dikembalikan seragam untuk akun tidak ditemukan, akun yang sudah dihapus lunak, maupun kata sandi tidak cocok.
 - `429 Too Many Requests`: `{ "message": "Terlalu banyak permintaan, coba lagi nanti" }`.
+- `500 Internal Server Error`: operasi sesi gagal, misalnya karena koneksi Redis terputus. Perintah Redis tidak mengantre karena `disableOfflineQueue` aktif.
 
 ## 2. Refresh Token (`POST /api/v1/auth/refresh`)
 
@@ -111,12 +111,12 @@ Contoh request fallback non-browser:
 }
 ```
 
-### Perilaku Validasi, Rotasi, dan Reuse Detection
+### Validasi, Rotasi, dan Deteksi Pemakaian Ulang
 
-1. Token diverifikasi menggunakan `JWT_REFRESH_SECRET` dan harus memiliki klaim `type: "refresh"`, `sub` (integer positif), `jti`, serta `familyId`. Token akses atau token bertanda tangan kunci lain ditolak `401 Unauthorized`.
-2. Server memeriksa kunci Redis `auth:refresh:<jti>`. Jika kunci tidak ada sementara `auth:family:<familyId>` masih menyimpan `jti` aktif, server menganggap token lama dipakai ulang (token reuse), segera mencabut `auth:family:<familyId>` beserta `jti` aktifnya dari Redis, lalu menolak permintaan dengan `401 Unauthorized`.
-3. Jika sesi ditemukan, server memeriksa keberadaan akun aktif di MySQL (`deleted_at IS NULL`). Jika akun sudah dihapus, seluruh keluarga sesi dicabut dari Redis dan permintaan ditolak `401 Unauthorized`.
-4. Untuk sesi yang sah, server menjalankan transaksi Redis (`MULTI/EXEC`) untuk menghapus `auth:refresh:<oldJti>`, menulis `auth:refresh:<newJti>` dan `auth:family:<familyId>` dengan TTL baru 7 hari (`604800` detik), lalu mengirim cookie `refresh_token` baru.
+1. Server memverifikasi token dengan `JWT_REFRESH_SECRET` dan mewajibkan klaim `type: "refresh"`, `sub` (bilangan bulat positif), `jti`, serta `familyId`. Token akses atau token dengan tanda tangan yang tidak sah ditolak dengan `401 Unauthorized`.
+2. Server memeriksa apakah akun masih aktif di MySQL (`deleted_at IS NULL`). Jika akun tidak aktif, server mencabut keluarga sesi di Redis dan mengembalikan `401 Unauthorized`.
+3. Satu skrip Lua membandingkan token yang dikirim dengan token aktif keluarga. Jika cocok, skrip menghapus token lama, menyimpan token baru, dan memperbarui masa berlaku sesi menjadi 7 hari (`604800` detik). Server lalu mengirim cookie `refresh_token` baru.
+4. Jika token tidak cocok, misalnya karena token lama dipakai ulang, skrip mencabut keluarga sesi beserta token aktifnya dan menghapus keluarga dari indeks pengguna. Server mengembalikan `401 Unauthorized`. Access token dari keluarga itu juga ditolak pada permintaan berikutnya.
 
 ### Respons Sukses (`200 OK`)
 
@@ -147,6 +147,7 @@ Disertai header `Set-Cookie` berisi cookie `refresh_token` hasil rotasi dan body
 - `400 Bad Request`: `body.refreshToken` dikirim bukan string atau bernilai kosong, atau JSON rusak.
 - `401 Unauthorized`: `{ "message": "Unauthorized" }` ketika token tidak ditemukan di cookie maupun body, tanda tangan tidak sah, kedaluwarsa, sesi tidak aktif, reuse terdeteksi, atau akun sudah dihapus lunak.
 - `429 Too Many Requests`: `{ "message": "Terlalu banyak permintaan, coba lagi nanti" }`.
+- `500 Internal Server Error`: operasi sesi gagal, misalnya karena koneksi Redis terputus. Perintah Redis tidak mengantre karena `disableOfflineQueue` aktif.
 
 ## 3. Logout (`POST /api/v1/auth/logout`)
 
@@ -162,11 +163,12 @@ Membaca cookie `refresh_token`, dengan fallback `body.refreshToken` opsional apa
 
 ### Perilaku dan Respons Sukses (`204 No Content`)
 
-Apabila token valid, server menghapus kunci `auth:refresh:<jti>` dan `auth:family:<familyId>` melalui transaksi Redis. Jika token tidak ada, sudah kedaluwarsa, atau sesi telah dicabut sebelumnya, operasi tetap dianggap selesai tanpa galat (idempoten). Server selalu mengirim instruksi pembersihan cookie `refresh_token` pada `Path=/api/v1/auth` dengan body respons kosong (`204 No Content`).
+Jika token valid, skrip Lua memakai `familyId` untuk mencabut keluarga beserta refresh token yang sedang aktif, lalu menghapus keluarga dari indeks pengguna. Jika token tidak ada, tidak sah, kedaluwarsa, atau keluarga sudah dicabut, logout tetap berhasil selama Redis tidak gagal pada operasi yang diperlukan. Pada respons `204 No Content`, server membersihkan cookie `refresh_token` pada `Path=/api/v1/auth`.
 
 ### Kondisi Galat
 
 - `400 Bad Request`: `body.refreshToken` dikirim bukan teks atau string kosong, atau sintaks JSON rusak.
 - `429 Too Many Requests`: `{ "message": "Terlalu banyak permintaan, coba lagi nanti" }`.
+- `500 Internal Server Error`: operasi sesi gagal, misalnya karena koneksi Redis terputus. Perintah Redis tidak mengantre karena `disableOfflineQueue` aktif.
 
 Lihat juga [users.md](./users.md) untuk endpoint manajemen pengguna dan [KNOWN_ISSUES.md](../../KNOWN_ISSUES.md) untuk catatan konfigurasi cookie lintas origin.
