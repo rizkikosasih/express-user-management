@@ -1,25 +1,25 @@
 import { AppRedisClient } from '../utils/redis';
 
-export interface RefreshSessionRecord {
-  userId: number;
-  familyId: string;
-}
-
 const REFRESH_KEY_PREFIX = 'auth:refresh:';
 const FAMILY_KEY_PREFIX = 'auth:family:';
 
-function isValidSessionRecord(value: unknown): value is RefreshSessionRecord {
-  if (typeof value !== 'object' || value === null) {
-    return false;
-  }
-  const candidate = value as Record<string, unknown>;
-  return (
-    typeof candidate.userId === 'number' &&
-    Number.isInteger(candidate.userId) &&
-    candidate.userId > 0 &&
-    typeof candidate.familyId === 'string' &&
-    candidate.familyId.length > 0
-  );
+const ROTATE_SCRIPT = `
+local active = redis.call('GET', KEYS[2])
+if active == ARGV[1] and redis.call('GET', KEYS[1]) == ARGV[3] then
+  redis.call('DEL', KEYS[1])
+  redis.call('SET', KEYS[3], ARGV[3], 'EX', ARGV[4])
+  redis.call('SET', KEYS[2], ARGV[2], 'EX', ARGV[4])
+  return 1
+end
+if active then
+  redis.call('DEL', ARGV[5] .. active)
+end
+redis.call('DEL', KEYS[1], KEYS[2])
+return 0
+`;
+
+function serializeSession(userId: number, familyId: string): string {
+  return JSON.stringify({ userId, familyId });
 }
 
 export class AuthRepository {
@@ -39,7 +39,7 @@ export class AuthRepository {
     userId: number,
     ttlSeconds: number
   ): Promise<void> {
-    const payload = JSON.stringify({ userId, familyId });
+    const payload = serializeSession(userId, familyId);
     await this.redis
       .multi()
       .set(this.refreshKey(jti), payload, { EX: ttlSeconds })
@@ -47,21 +47,7 @@ export class AuthRepository {
       .exec();
   }
 
-  async getRefreshSession(jti: string): Promise<RefreshSessionRecord | null> {
-    const raw = await this.redis.get(this.refreshKey(jti));
-    if (!raw) {
-      return null;
-    }
-
-    try {
-      const parsed: unknown = JSON.parse(raw);
-      return isValidSessionRecord(parsed) ? parsed : null;
-    } catch {
-      return null;
-    }
-  }
-
-  async getActiveFamilyJti(familyId: string): Promise<string | null> {
+  private async getActiveFamilyJti(familyId: string): Promise<string | null> {
     return this.redis.get(this.familyKey(familyId));
   }
 
@@ -71,14 +57,18 @@ export class AuthRepository {
     familyId: string,
     userId: number,
     ttlSeconds: number
-  ): Promise<void> {
-    const payload = JSON.stringify({ userId, familyId });
-    await this.redis
-      .multi()
-      .del(this.refreshKey(oldJti))
-      .set(this.refreshKey(newJti), payload, { EX: ttlSeconds })
-      .set(this.familyKey(familyId), newJti, { EX: ttlSeconds })
-      .exec();
+  ): Promise<boolean> {
+    const rotated = await this.redis.eval(ROTATE_SCRIPT, {
+      keys: [this.refreshKey(oldJti), this.familyKey(familyId), this.refreshKey(newJti)],
+      arguments: [
+        oldJti,
+        newJti,
+        serializeSession(userId, familyId),
+        String(ttlSeconds),
+        REFRESH_KEY_PREFIX
+      ]
+    });
+    return rotated === 1;
   }
 
   async revokeSession(jti: string, familyId: string): Promise<void> {

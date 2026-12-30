@@ -50,8 +50,6 @@ function createMocks(): {
   };
   authRepository: {
     saveRefreshSession: ReturnType<typeof vi.fn>;
-    getRefreshSession: ReturnType<typeof vi.fn>;
-    getActiveFamilyJti: ReturnType<typeof vi.fn>;
     rotateRefreshSession: ReturnType<typeof vi.fn>;
     revokeSession: ReturnType<typeof vi.fn>;
     revokeFamily: ReturnType<typeof vi.fn>;
@@ -64,9 +62,7 @@ function createMocks(): {
   };
   const authRepository = {
     saveRefreshSession: vi.fn().mockResolvedValue(undefined),
-    getRefreshSession: vi.fn(),
-    getActiveFamilyJti: vi.fn(),
-    rotateRefreshSession: vi.fn().mockResolvedValue(undefined),
+    rotateRefreshSession: vi.fn().mockResolvedValue(true),
     revokeSession: vi.fn().mockResolvedValue(undefined),
     revokeFamily: vi.fn().mockResolvedValue(undefined)
   };
@@ -133,7 +129,6 @@ describe('services/auth.service', () => {
       { userId: 10, jti: 'jti-old', familyId: 'fam-100' },
       TEST_ENV.JWT_REFRESH_SECRET
     );
-    authRepository.getRefreshSession.mockResolvedValue({ userId: 10, familyId: 'fam-100' });
     userRepository.findActiveById.mockResolvedValue(buildPublicUser({ id: 10 }));
 
     const rotated = await service.refresh(initial.token);
@@ -150,61 +145,37 @@ describe('services/auth.service', () => {
     );
   });
 
-  it('revokes entire session family when refresh token reuse is detected', async () => {
-    const { authRepository, service } = createMocks();
+  it('rejects refresh without issuing tokens when rotation is refused', async () => {
+    const { userRepository, authRepository, service } = createMocks();
     const reused = generateRefreshToken(
       { userId: 10, jti: 'jti-stale', familyId: 'fam-reuse' },
       TEST_ENV.JWT_REFRESH_SECRET
     );
-
-    authRepository.getRefreshSession.mockResolvedValueOnce(null);
-    authRepository.getActiveFamilyJti.mockResolvedValueOnce('jti-current');
+    userRepository.findActiveById.mockResolvedValue(buildPublicUser({ id: 10 }));
+    authRepository.rotateRefreshSession.mockResolvedValueOnce(false);
 
     await expect(service.refresh(reused.token)).rejects.toThrow(UnauthorizedError);
-    expect(authRepository.revokeFamily).toHaveBeenCalledWith('fam-reuse');
-    expect(authRepository.rotateRefreshSession).not.toHaveBeenCalled();
   });
 
-  it('rejects refresh without revoking family when neither jti nor family is active', async () => {
+  it('rejects missing or blank refresh tokens before touching the session store', async () => {
     const { authRepository, service } = createMocks();
-    const expiredSessionToken = generateRefreshToken(
-      { userId: 10, jti: 'jti-gone', familyId: 'fam-gone' },
-      TEST_ENV.JWT_REFRESH_SECRET
-    );
-
-    authRepository.getRefreshSession.mockResolvedValueOnce(null);
-    authRepository.getActiveFamilyJti.mockResolvedValueOnce(null);
-
-    await expect(service.refresh(expiredSessionToken.token)).rejects.toThrow(UnauthorizedError);
-    expect(authRepository.revokeFamily).not.toHaveBeenCalled();
 
     await expect(service.refresh(undefined)).rejects.toThrow(UnauthorizedError);
     await expect(service.refresh('   ')).rejects.toThrow(UnauthorizedError);
+    expect(authRepository.rotateRefreshSession).not.toHaveBeenCalled();
   });
 
-  it('revokes family on session payload mismatch or soft-deleted user during refresh', async () => {
+  it('revokes family without rotating when the user is no longer active', async () => {
     const { userRepository, authRepository, service } = createMocks();
     const token = generateRefreshToken(
       { userId: 10, jti: 'jti-1', familyId: 'fam-1' },
       TEST_ENV.JWT_REFRESH_SECRET
     );
-
-    authRepository.getRefreshSession.mockResolvedValueOnce({
-      userId: 99,
-      familyId: 'fam-1'
-    });
-    await expect(service.refresh(token.token)).rejects.toThrow(UnauthorizedError);
-    expect(authRepository.revokeFamily).toHaveBeenCalledWith('fam-1');
-
-    authRepository.revokeFamily.mockClear();
-    authRepository.getRefreshSession.mockResolvedValueOnce({
-      userId: 10,
-      familyId: 'fam-1'
-    });
     userRepository.findActiveById.mockResolvedValueOnce(null);
 
     await expect(service.refresh(token.token)).rejects.toThrow(UnauthorizedError);
     expect(authRepository.revokeFamily).toHaveBeenCalledWith('fam-1');
+    expect(authRepository.rotateRefreshSession).not.toHaveBeenCalled();
   });
 
   it('handles logout idempotently for missing, malformed, and valid refresh tokens', async () => {

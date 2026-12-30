@@ -73,30 +73,6 @@ export class AuthService {
     };
   }
 
-  private async verifyActiveSession(payload: RefreshTokenPayload): Promise<PublicUser> {
-    const session = await this.authRepository.getRefreshSession(payload.jti);
-    if (!session) {
-      const activeFamilyJti = await this.authRepository.getActiveFamilyJti(payload.familyId);
-      if (activeFamilyJti) {
-        await this.authRepository.revokeFamily(payload.familyId);
-      }
-      throw new UnauthorizedError();
-    }
-
-    if (session.userId !== payload.userId || session.familyId !== payload.familyId) {
-      await this.authRepository.revokeFamily(payload.familyId);
-      throw new UnauthorizedError();
-    }
-
-    const user = await this.userRepository.findActiveById(payload.userId);
-    if (!user) {
-      await this.authRepository.revokeFamily(payload.familyId);
-      throw new UnauthorizedError();
-    }
-
-    return user;
-  }
-
   async refresh(refreshToken: string | undefined): Promise<AuthSessionResult> {
     if (!refreshToken || refreshToken.trim().length === 0) {
       throw new UnauthorizedError();
@@ -104,7 +80,11 @@ export class AuthService {
 
     const config = this.getConfig();
     const payload = verifyRefreshToken(refreshToken.trim(), config.JWT_REFRESH_SECRET);
-    const user = await this.verifyActiveSession(payload);
+    const user = await this.userRepository.findActiveById(payload.userId);
+    if (!user) {
+      await this.authRepository.revokeFamily(payload.familyId);
+      throw new UnauthorizedError();
+    }
 
     const access = generateAccessToken(
       { id: user.id, username: user.username, role: user.role },
@@ -115,13 +95,16 @@ export class AuthService {
       config.JWT_REFRESH_SECRET
     );
 
-    await this.authRepository.rotateRefreshSession(
+    const rotated = await this.authRepository.rotateRefreshSession(
       payload.jti,
       nextRefresh.jti,
       payload.familyId,
       user.id,
       REFRESH_TOKEN_TTL_SECONDS
     );
+    if (!rotated) {
+      throw new UnauthorizedError();
+    }
 
     return {
       token: access.token,
