@@ -22,8 +22,18 @@ import {
 import { hashPassword } from '../../../src/utils/hash';
 import { AppRedisClient } from '../../../src/utils/redis';
 
-const ADMIN_ACTOR: AuthenticatedUser = { id: 1, username: 'admin', role: Role.admin };
-const USER_ACTOR: AuthenticatedUser = { id: 2, username: 'regular', role: Role.user };
+const ADMIN_ACTOR: AuthenticatedUser = {
+  id: 1,
+  username: 'admin',
+  role: Role.admin,
+  familyId: 'fam-admin'
+};
+const USER_ACTOR: AuthenticatedUser = {
+  id: 2,
+  username: 'regular',
+  role: Role.user,
+  familyId: 'fam-user'
+};
 
 function buildPublicUser(overrides: Partial<PublicUser> = {}): PublicUser {
   return {
@@ -63,6 +73,7 @@ function createServiceHarness(): {
     incr: ReturnType<typeof vi.fn>;
     del: ReturnType<typeof vi.fn>;
   };
+  authRepository: { revokeUserSessions: ReturnType<typeof vi.fn> };
   service: UserService;
 } {
   const txClient = {} as Prisma.TransactionClient;
@@ -95,15 +106,17 @@ function createServiceHarness(): {
     incr: vi.fn().mockResolvedValue(1),
     del: vi.fn().mockResolvedValue(1)
   };
+  const authRepository = { revokeUserSessions: vi.fn().mockResolvedValue(undefined) };
   const service = new UserService(
     prisma as unknown as PrismaClient,
     userRepository as unknown as UserRepository,
     auditService,
     redis as unknown as AppRedisClient,
+    authRepository,
     4
   );
 
-  return { prisma, userRepository, auditRepository, redis, service };
+  return { prisma, userRepository, auditRepository, redis, authRepository, service };
 }
 
 async function readStream(stream: NodeJS.ReadableStream): Promise<string> {
@@ -338,14 +351,18 @@ describe('services/audit.service and services/user.service', () => {
 
   describe('changePassword and deleteUser', () => {
     it('changes password and records UPDATE_PASSWORD audit log without plaintext or hash', async () => {
-      const { userRepository, auditRepository, redis, service } = createServiceHarness();
+      const { userRepository, auditRepository, redis, authRepository, service } =
+        createServiceHarness();
       userRepository.findActiveById.mockResolvedValueOnce(null);
       await expect(service.changePassword(USER_ACTOR, 2, 'newpass123')).rejects.toThrow(
         NotFoundError
       );
+      expect(authRepository.revokeUserSessions).not.toHaveBeenCalled();
 
       userRepository.findActiveById.mockResolvedValueOnce(buildPublicUser({ id: 2 }));
       await service.changePassword(USER_ACTOR, 2, 'newpass123');
+
+      expect(authRepository.revokeUserSessions).toHaveBeenCalledWith(2, 'fam-user');
 
       expect(userRepository.modifyPassword).toHaveBeenCalledWith(
         2,
@@ -368,8 +385,29 @@ describe('services/audit.service and services/user.service', () => {
       expect(redis.del).toHaveBeenCalledWith(`${USERS_DETAIL_KEY_PREFIX}2`);
     });
 
+    it('revokes every session when an admin changes another user’s password', async () => {
+      const { userRepository, authRepository, service } = createServiceHarness();
+      userRepository.findActiveById.mockResolvedValueOnce(buildPublicUser({ id: 2 }));
+
+      await service.changePassword(ADMIN_ACTOR, 2, 'newpass123');
+
+      expect(authRepository.revokeUserSessions).toHaveBeenCalledWith(2, undefined);
+    });
+
+    it('propagates session revocation failure without invalidating the cache', async () => {
+      const { userRepository, redis, authRepository, service } = createServiceHarness();
+      const error = new Error('Session revocation failed');
+      userRepository.findActiveById.mockResolvedValueOnce(buildPublicUser({ id: 2 }));
+      authRepository.revokeUserSessions.mockRejectedValueOnce(error);
+
+      await expect(service.changePassword(USER_ACTOR, 2, 'newpass123')).rejects.toBe(error);
+      expect(redis.incr).not.toHaveBeenCalled();
+      expect(redis.del).not.toHaveBeenCalled();
+    });
+
     it('rejects self-delete with 403, missing actor hash with 401, invalid confirm_password with 400, and soft-deletes validly', async () => {
-      const { userRepository, auditRepository, redis, service } = createServiceHarness();
+      const { userRepository, auditRepository, redis, authRepository, service } =
+        createServiceHarness();
       const adminHash = await hashPassword('adminSecret1', 4);
 
       await expect(service.deleteUser(ADMIN_ACTOR, ADMIN_ACTOR.id, 'adminSecret1')).rejects.toThrow(
@@ -391,6 +429,7 @@ describe('services/audit.service and services/user.service', () => {
       await expect(service.deleteUser(ADMIN_ACTOR, 99, 'adminSecret1')).rejects.toThrow(
         NotFoundError
       );
+      expect(authRepository.revokeUserSessions).not.toHaveBeenCalled();
 
       const target = buildPublicUser({ id: 2 });
       const softDeleted = buildPublicUser({
@@ -403,6 +442,8 @@ describe('services/audit.service and services/user.service', () => {
 
       await service.deleteUser(ADMIN_ACTOR, 2, 'adminSecret1');
 
+      expect(authRepository.revokeUserSessions).toHaveBeenCalledTimes(1);
+      expect(authRepository.revokeUserSessions).toHaveBeenCalledWith(2);
       expect(userRepository.softDelete).toHaveBeenCalledWith(2, ADMIN_ACTOR.id, expect.anything());
       expect(auditRepository.create).toHaveBeenCalledWith(
         expect.objectContaining({

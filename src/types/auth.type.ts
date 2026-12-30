@@ -5,6 +5,7 @@ export interface AccessTokenPayload {
   id: number;
   username: string;
   role: Role;
+  familyId: string;
 }
 
 export interface RefreshTokenPayload {
@@ -17,6 +18,7 @@ export interface AuthenticatedUser {
   id: number;
   username: string;
   role: Role;
+  familyId: string;
 }
 
 export interface AuthTokenResponse {

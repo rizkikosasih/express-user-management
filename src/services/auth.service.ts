@@ -52,11 +52,11 @@ export class AuthService {
 
     const user = toPublicUser(authUser);
     const config = this.getConfig();
+    const refresh = generateRefreshToken({ userId: user.id }, config.JWT_REFRESH_SECRET);
     const access = generateAccessToken(
-      { id: user.id, username: user.username, role: user.role },
+      { id: user.id, username: user.username, role: user.role, familyId: refresh.familyId },
       config.JWT_SECRET
     );
-    const refresh = generateRefreshToken({ userId: user.id }, config.JWT_REFRESH_SECRET);
 
     await this.authRepository.saveRefreshSession(
       refresh.jti,
@@ -82,12 +82,12 @@ export class AuthService {
     const payload = verifyRefreshToken(refreshToken.trim(), config.JWT_REFRESH_SECRET);
     const user = await this.userRepository.findActiveById(payload.userId);
     if (!user) {
-      await this.authRepository.revokeFamily(payload.familyId);
+      await this.authRepository.revokeFamily(payload.familyId, payload.userId);
       throw new UnauthorizedError();
     }
 
     const access = generateAccessToken(
-      { id: user.id, username: user.username, role: user.role },
+      { id: user.id, username: user.username, role: user.role, familyId: payload.familyId },
       config.JWT_SECRET
     );
     const nextRefresh = generateRefreshToken(
@@ -126,6 +126,6 @@ export class AuthService {
       return;
     }
 
-    await this.authRepository.revokeSession(payload.jti, payload.familyId);
+    await this.authRepository.revokeFamily(payload.familyId, payload.userId);
   }
 }

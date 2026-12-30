@@ -51,7 +51,6 @@ function createMocks(): {
   authRepository: {
     saveRefreshSession: ReturnType<typeof vi.fn>;
     rotateRefreshSession: ReturnType<typeof vi.fn>;
-    revokeSession: ReturnType<typeof vi.fn>;
     revokeFamily: ReturnType<typeof vi.fn>;
   };
   service: AuthService;
@@ -63,7 +62,6 @@ function createMocks(): {
   const authRepository = {
     saveRefreshSession: vi.fn().mockResolvedValue(undefined),
     rotateRefreshSession: vi.fn().mockResolvedValue(true),
-    revokeSession: vi.fn().mockResolvedValue(undefined),
     revokeFamily: vi.fn().mockResolvedValue(undefined)
   };
   const service = new AuthService(
@@ -91,9 +89,13 @@ describe('services/auth.service', () => {
     expect(result.user.username).toBe('admin_main');
 
     const accessClaims = verifyAccessToken(result.token, TEST_ENV.JWT_SECRET);
-    expect(accessClaims).toEqual({ id: 3, username: 'admin_main', role: Role.admin });
-
     const refreshClaims = verifyRefreshToken(result.refreshToken, TEST_ENV.JWT_REFRESH_SECRET);
+    expect(accessClaims).toEqual({
+      id: 3,
+      username: 'admin_main',
+      role: Role.admin,
+      familyId: refreshClaims.familyId
+    });
     expect(refreshClaims.userId).toBe(3);
     expect(authRepository.saveRefreshSession).toHaveBeenCalledWith(
       refreshClaims.jti,
@@ -135,6 +137,9 @@ describe('services/auth.service', () => {
 
     const nextClaims = verifyRefreshToken(rotated.refreshToken, TEST_ENV.JWT_REFRESH_SECRET);
     expect(nextClaims.familyId).toBe('fam-100');
+    expect(verifyAccessToken(rotated.token, TEST_ENV.JWT_SECRET).familyId).toBe(
+      nextClaims.familyId
+    );
     expect(nextClaims.jti).not.toBe('jti-old');
     expect(authRepository.rotateRefreshSession).toHaveBeenCalledWith(
       'jti-old',
@@ -174,7 +179,7 @@ describe('services/auth.service', () => {
     userRepository.findActiveById.mockResolvedValueOnce(null);
 
     await expect(service.refresh(token.token)).rejects.toThrow(UnauthorizedError);
-    expect(authRepository.revokeFamily).toHaveBeenCalledWith('fam-1');
+    expect(authRepository.revokeFamily).toHaveBeenCalledWith('fam-1', 10);
     expect(authRepository.rotateRefreshSession).not.toHaveBeenCalled();
   });
 
@@ -184,13 +189,13 @@ describe('services/auth.service', () => {
     await expect(service.logout(undefined)).resolves.toBeUndefined();
     await expect(service.logout('   ')).resolves.toBeUndefined();
     await expect(service.logout('invalid.token.value')).resolves.toBeUndefined();
-    expect(authRepository.revokeSession).not.toHaveBeenCalled();
+    expect(authRepository.revokeFamily).not.toHaveBeenCalled();
 
     const valid = generateRefreshToken(
       { userId: 10, jti: 'jti-out', familyId: 'fam-out' },
       TEST_ENV.JWT_REFRESH_SECRET
     );
     await service.logout(valid.token);
-    expect(authRepository.revokeSession).toHaveBeenCalledWith('jti-out', 'fam-out');
+    expect(authRepository.revokeFamily).toHaveBeenCalledWith('fam-out', 10);
   });
 });

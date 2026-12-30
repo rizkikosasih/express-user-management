@@ -1,10 +1,9 @@
 import { Prisma, Role } from '../../../src/generated/prisma/client';
 import { EventEmitter } from 'events';
 import { NextFunction, Request, Response } from 'express';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { resetEnvCache } from '../../../src/config/env';
-import { authMiddleware } from '../../../src/middlewares/auth.middleware';
+import { createAuthMiddleware } from '../../../src/middlewares/auth.middleware';
 import { errorMiddleware } from '../../../src/middlewares/error.middleware';
 import { authorize } from '../../../src/middlewares/rbac.middleware';
 import { requestIdMiddleware } from '../../../src/middlewares/request-id.middleware';
@@ -21,7 +20,7 @@ import {
 import { generateAccessToken } from '../../../src/utils/jwt';
 
 const ACCESS_SECRET = 'middleware-test-access-secret-32chars';
-const REFRESH_SECRET = 'middleware-test-refresh-secret-32char';
+const ACCESS_CLAIMS = { id: 42, username: 'alice', role: Role.admin, familyId: 'fam-alice' };
 
 interface MockResponse extends EventEmitter {
   statusCode: number;
@@ -74,71 +73,82 @@ function createMockReq(
 }
 
 describe('middlewares/auth-rbac-error', () => {
-  const originalEnv = { ...process.env };
-
-  afterEach(() => {
-    process.env = { ...originalEnv };
-    resetEnvCache();
-  });
-
-  describe('authMiddleware', () => {
-    it('rejects missing, malformed, and invalid Bearer tokens with UnauthorizedError', () => {
+  describe('createAuthMiddleware', () => {
+    it('rejects missing, malformed, and invalid Bearer tokens before checking the session', async () => {
+      const isSessionActive = vi.fn().mockResolvedValue(true);
+      const middleware = createAuthMiddleware(isSessionActive, ACCESS_SECRET);
       const res = createMockRes() as unknown as Response;
 
-      const nextMissing = vi.fn() as unknown as NextFunction;
-      authMiddleware(createMockReq(), res, nextMissing);
-      expect(vi.mocked(nextMissing).mock.calls[0]?.[0]).toBeInstanceOf(UnauthorizedError);
+      for (const authorization of [
+        undefined,
+        'Basic abc123',
+        'Bearer    ',
+        'Bearer invalid.jwt.token'
+      ]) {
+        const req = createMockReq({}, authorization === undefined ? {} : { authorization });
+        const next = vi.fn();
 
-      const nextBasic = vi.fn() as unknown as NextFunction;
-      authMiddleware(createMockReq({}, { authorization: 'Basic abc123' }), res, nextBasic);
-      expect(vi.mocked(nextBasic).mock.calls[0]?.[0]).toBeInstanceOf(UnauthorizedError);
+        await middleware(req, res, next);
 
-      const nextEmptyBearer = vi.fn() as unknown as NextFunction;
-      authMiddleware(createMockReq({}, { authorization: 'Bearer    ' }), res, nextEmptyBearer);
-      expect(vi.mocked(nextEmptyBearer).mock.calls[0]?.[0]).toBeInstanceOf(UnauthorizedError);
-
-      Object.assign(process.env, {
-        NODE_ENV: 'test',
-        DATABASE_URL: 'mysql://u:p@127.0.0.1:3306/user_management',
-        REDIS_URL: 'redis://127.0.0.1:6379/1',
-        JWT_SECRET: ACCESS_SECRET,
-        JWT_REFRESH_SECRET: REFRESH_SECRET,
-        CORS_ORIGIN: 'http://localhost:3040'
-      });
-      resetEnvCache();
-
-      const nextBadJwt = vi.fn() as unknown as NextFunction;
-      authMiddleware(
-        createMockReq({}, { authorization: 'Bearer invalid.jwt.token' }),
-        res,
-        nextBadJwt
-      );
-      expect(vi.mocked(nextBadJwt).mock.calls[0]?.[0]).toBeInstanceOf(UnauthorizedError);
+        expect(next).toHaveBeenCalledTimes(1);
+        expect(next.mock.calls[0]?.[0]).toBeInstanceOf(UnauthorizedError);
+        expect(req.user).toBeUndefined();
+      }
+      expect(isSessionActive).not.toHaveBeenCalled();
     });
 
-    it('attaches authenticated user for valid access token', () => {
-      Object.assign(process.env, {
-        NODE_ENV: 'test',
-        DATABASE_URL: 'mysql://u:p@127.0.0.1:3306/user_management',
-        REDIS_URL: 'redis://127.0.0.1:6379/1',
-        JWT_SECRET: ACCESS_SECRET,
-        JWT_REFRESH_SECRET: REFRESH_SECRET,
-        CORS_ORIGIN: 'http://localhost:3040'
-      });
-      resetEnvCache();
-
-      const { token } = generateAccessToken(
-        { id: 42, username: 'alice', role: Role.admin },
-        ACCESS_SECRET
-      );
+    it('attaches authenticated user for an active session', async () => {
+      const isSessionActive = vi.fn().mockResolvedValue(true);
+      const { token } = generateAccessToken(ACCESS_CLAIMS, ACCESS_SECRET);
       const req = createMockReq({}, { authorization: `bearer ${token}` });
-      const res = createMockRes() as unknown as Response;
-      const next = vi.fn() as unknown as NextFunction;
+      const next = vi.fn();
 
-      authMiddleware(req, res, next);
+      await createAuthMiddleware(isSessionActive, ACCESS_SECRET)(
+        req,
+        createMockRes() as unknown as Response,
+        next
+      );
 
+      expect(isSessionActive).toHaveBeenCalledWith(ACCESS_CLAIMS.familyId);
+      expect(next).toHaveBeenCalledTimes(1);
       expect(next).toHaveBeenCalledWith();
-      expect(req.user).toEqual({ id: 42, username: 'alice', role: Role.admin });
+      expect(req.user).toEqual(ACCESS_CLAIMS);
+    });
+
+    it('rejects a revoked session without attaching the authenticated user', async () => {
+      const isSessionActive = vi.fn().mockResolvedValue(false);
+      const { token } = generateAccessToken(ACCESS_CLAIMS, ACCESS_SECRET);
+      const req = createMockReq({}, { authorization: `Bearer ${token}` });
+      const next = vi.fn();
+
+      await createAuthMiddleware(isSessionActive, ACCESS_SECRET)(
+        req,
+        createMockRes() as unknown as Response,
+        next
+      );
+
+      expect(isSessionActive).toHaveBeenCalledWith(ACCESS_CLAIMS.familyId);
+      expect(next).toHaveBeenCalledTimes(1);
+      expect(next.mock.calls[0]?.[0]).toBeInstanceOf(UnauthorizedError);
+      expect(req.user).toBeUndefined();
+    });
+
+    it('forwards session checker failures unchanged', async () => {
+      const error = new Error('Session store unavailable');
+      const isSessionActive = vi.fn().mockRejectedValue(error);
+      const { token } = generateAccessToken(ACCESS_CLAIMS, ACCESS_SECRET);
+      const req = createMockReq({}, { authorization: `Bearer ${token}` });
+      const next = vi.fn();
+
+      await createAuthMiddleware(isSessionActive, ACCESS_SECRET)(
+        req,
+        createMockRes() as unknown as Response,
+        next
+      );
+
+      expect(next).toHaveBeenCalledTimes(1);
+      expect(next.mock.calls[0]?.[0]).toBe(error);
+      expect(req.user).toBeUndefined();
     });
   });
 
@@ -157,7 +167,7 @@ describe('middlewares/auth-rbac-error', () => {
         ownPermission: 'users:read:own'
       });
       const req = createMockReq({
-        user: { id: 1, username: 'admin', role: Role.admin },
+        user: { id: 1, username: 'admin', role: Role.admin, familyId: 'fam-admin' },
         params: { id: '99' }
       });
       const next = vi.fn() as unknown as NextFunction;
@@ -173,7 +183,7 @@ describe('middlewares/auth-rbac-error', () => {
       });
 
       const reqValidated = createMockReq({
-        user: { id: 15, username: 'regular', role: Role.user },
+        user: { id: 15, username: 'regular', role: Role.user, familyId: 'fam-user' },
         validated: { params: { id: 15 } }
       });
       const nextValidated = vi.fn() as unknown as NextFunction;
@@ -181,7 +191,7 @@ describe('middlewares/auth-rbac-error', () => {
       expect(nextValidated).toHaveBeenCalledWith();
 
       const reqRaw = createMockReq({
-        user: { id: 15, username: 'regular', role: Role.user },
+        user: { id: 15, username: 'regular', role: Role.user, familyId: 'fam-user' },
         params: { id: '15' }
       });
       const nextRaw = vi.fn() as unknown as NextFunction;
@@ -196,7 +206,7 @@ describe('middlewares/auth-rbac-error', () => {
         ownerParam: 'userId'
       });
       const reqOther = createMockReq({
-        user: { id: 15, username: 'regular', role: Role.user },
+        user: { id: 15, username: 'regular', role: Role.user, familyId: 'fam-user' },
         params: { userId: '16' }
       });
       const nextOther = vi.fn() as unknown as NextFunction;
@@ -205,7 +215,7 @@ describe('middlewares/auth-rbac-error', () => {
 
       const listMiddleware = authorize({ anyPermission: 'users:list' });
       const reqList = createMockReq({
-        user: { id: 15, username: 'regular', role: Role.user }
+        user: { id: 15, username: 'regular', role: Role.user, familyId: 'fam-user' }
       });
       const nextList = vi.fn() as unknown as NextFunction;
       listMiddleware(reqList, createMockRes() as unknown as Response, nextList);

@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import { Readable } from 'stream';
 import { PrismaClient, Role } from '../generated/prisma/client';
 import { hasPermission } from '../config/permissions';
+import { AuthRepository } from '../repositories/auth.repository';
 import { UserRepository } from '../repositories/user.repository';
 import { AuthenticatedUser } from '../types/auth.type';
 import {
@@ -91,6 +92,7 @@ export class UserService {
     private readonly userRepository: UserRepository,
     private readonly auditService: AuditService,
     private readonly redis: AppRedisClient,
+    private readonly authRepository: Pick<AuthRepository, 'revokeUserSessions'>,
     private readonly bcryptRounds?: number
   ) {}
 
@@ -328,6 +330,10 @@ export class UserService {
         },
         tx
       );
+      await this.authRepository.revokeUserSessions(
+        targetId,
+        actor.id === targetId ? actor.familyId : undefined
+      );
     });
 
     await this.invalidateCache(targetId);
@@ -362,6 +368,7 @@ export class UserService {
         },
         tx
       );
+      await this.authRepository.revokeUserSessions(targetId);
     });
 
     await this.invalidateCache(targetId);
