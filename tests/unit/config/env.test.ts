@@ -41,6 +41,7 @@ describe('config/env', () => {
       CORS_ORIGIN: ['http://localhost:3040', 'https://example.com'],
       RATE_LIMIT_WINDOW_MS: 600000,
       RATE_LIMIT_MAX: 100,
+      TRUST_PROXY_HOPS: 0,
       BCRYPT_ROUNDS: 10
     });
   });
