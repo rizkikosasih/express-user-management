@@ -51,13 +51,13 @@ describe('utils/hash, async-handler, and redis helpers', () => {
 
   it('handles connectRedis, disconnectRedis, and pingRedis states cleanly', async () => {
     const connect = vi.fn().mockResolvedValue(undefined);
-    const quit = vi.fn().mockResolvedValue(undefined);
+    const close = vi.fn().mockResolvedValue(undefined);
     const ping = vi.fn().mockResolvedValue('PONG');
 
     const closedClient = {
       isOpen: false,
       connect,
-      quit,
+      close,
       ping
     } as unknown as AppRedisClient;
 
@@ -65,12 +65,12 @@ describe('utils/hash, async-handler, and redis helpers', () => {
     expect(connect).toHaveBeenCalledTimes(1);
     expect(await pingRedis(closedClient)).toBe(false);
     await disconnectRedis(closedClient);
-    expect(quit).not.toHaveBeenCalled();
+    expect(close).not.toHaveBeenCalled();
 
     const openClient = {
       isOpen: true,
       connect,
-      quit,
+      close,
       ping
     } as unknown as AppRedisClient;
 
@@ -78,7 +78,7 @@ describe('utils/hash, async-handler, and redis helpers', () => {
     expect(connect).toHaveBeenCalledTimes(1);
     expect(await pingRedis(openClient)).toBe(true);
     await disconnectRedis(openClient);
-    expect(quit).toHaveBeenCalledTimes(1);
+    expect(close).toHaveBeenCalledTimes(1);
 
     const failingPingClient = {
       isOpen: true,
