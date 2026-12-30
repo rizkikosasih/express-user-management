@@ -1,4 +1,4 @@
-FROM node:20-alpine3.21 AS builder
+FROM node:24-alpine3.24 AS builder
 
 RUN apk add --no-cache openssl
 WORKDIR /usr/src/app
@@ -10,7 +10,7 @@ COPY tsconfig.json ./
 COPY src ./src
 RUN npm run build
 
-FROM node:20-alpine3.21
+FROM node:24-alpine3.24
 
 RUN apk add --no-cache openssl
 WORKDIR /usr/src/app
